@@ -14,6 +14,8 @@
 //! Schema from the descriptors embedded in Space Station 4.2's app (resources/app.asar, Device.proto
 //! and IpcCommand.proto).
 use std::io::{Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -22,6 +24,10 @@ use crate::device::{DeviceKind, DeviceStatus, PollContext};
 const PIPE: &str = r"\\.\pipe\fcs.sock";
 const GET_CONNECTED_DEVICES: u64 = 4097;
 const CONTROLLER: u64 = 1;
+/// SECURITY_IDENTIFICATION: whoever serves the pipe may not act as this user.
+const PIPE_QOS: u32 = 0x0001_0000;
+/// Set while a request waits for the service, so a hung one cannot pile up threads.
+static BUSY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Pad {
@@ -133,12 +139,15 @@ pub fn parse(body: &[u8]) -> Option<Vec<Pad>> {
 
 /// Asks the service; None when it is not running or does not answer within `ms`.
 fn ask(ms: u64) -> Option<Vec<Pad>> {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return None;
+    }
     let (tx, rx) = mpsc::channel();
     // shortcut: a pipe read cannot time out, so a service that never answers leaves this thread
-    // blocked until the service exits; use overlapped I/O if that is ever seen.
+    // blocked until the service exits (and the pad unread); use overlapped I/O if that is ever seen.
     std::thread::spawn(move || {
         let run = || -> Option<Vec<Pad>> {
-            let mut pipe = std::fs::OpenOptions::new().read(true).write(true).open(PIPE).ok()?;
+            let mut pipe = std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(PIPE_QOS).open(PIPE).ok()?;
             pipe.write_all(&request()).ok()?;
             let (mut buf, mut chunk) = (Vec::new(), [0u8; 4096]);
             loop {
@@ -154,7 +163,9 @@ fn ask(ms: u64) -> Option<Vec<Pad>> {
                 }
             }
         };
-        let _ = tx.send(run());
+        let r = run();
+        BUSY.store(false, Ordering::SeqCst);
+        let _ = tx.send(r);
     });
     rx.recv_timeout(Duration::from_millis(ms)).ok().flatten()
 }

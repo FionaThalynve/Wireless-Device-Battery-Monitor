@@ -112,7 +112,7 @@ fn poll_status_pad(ctx: &mut PollContext, pid: u16) {
         name: "GameSir controller".into(),
         kind: DeviceKind::Gamepad,
         via: "2.4 GHz receiver".into(),
-        hw: Some((VID, STATUS_PAD)),
+        hw: Some((VID, pid)),
         percent,
         charging,
         ..Default::default()

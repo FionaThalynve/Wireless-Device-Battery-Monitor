@@ -12,6 +12,10 @@
 //!   cable     host  01 00 81 01 ... CK   reply  01 00 8C 01 00 01 LL 00 00 03 03 ...
 //!             LL = level in percent (byte 6). Nothing else is written.
 //!
+//! The Keychron M3 4K's receiver 3434:D038 takes the same frame, checksum included, on the same
+//! collection: in a USBPcap capture from its owner it replied `41 00 8C 01 00 00 49` (73 %) and
+//! `41 00 8C 01 00 01 49` once the mouse was put on external power.
+//!
 //! Byte 5 is 0 on the receiver and 1 on the cable; it is taken as the charging flag (seen on the
 //! cable only, not separated yet from "charged": the mouse read 100 on the cable). The receiver
 //! answers from its cache, so a sleeping mouse still gives its last level; the card dims it after
@@ -20,19 +24,20 @@ use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::{HidColl, HidDev};
 use crate::util::Deadline;
 
-const VID: u16 = 0x1915;
-
-/// One way the mouse shows up: product id, battery command (its first byte also starts the reply)
-/// and the connection named on the card.
+/// One way a mouse shows up: ids, battery command (its first byte also starts the reply) and the
+/// name and connection on the card.
 struct Mode {
+    vid: u16,
     pid: u16,
     cmd: [u8; 4],
+    name: &'static str,
     via: &'static str,
 }
 
-const MODES: [Mode; 2] = [
-    Mode { pid: 0x0728, cmd: [0x41, 0x00, 0x81, 0x01], via: "2.4 GHz receiver" },
-    Mode { pid: 0x07A0, cmd: [0x01, 0x00, 0x81, 0x01], via: "USB cable" },
+const MODES: [Mode; 3] = [
+    Mode { vid: 0x1915, pid: 0x0728, cmd: [0x41, 0x00, 0x81, 0x01], name: "WAIZOWL OGM mouse", via: "2.4 GHz receiver" },
+    Mode { vid: 0x1915, pid: 0x07A0, cmd: [0x01, 0x00, 0x81, 0x01], name: "WAIZOWL OGM mouse", via: "USB cable" },
+    Mode { vid: 0x3434, pid: 0xD038, cmd: [0x41, 0x00, 0x81, 0x01], name: "Keychron M3 4K", via: "2.4 GHz receiver" },
 ];
 
 /// The 64-byte payload for `cmd`, preceded by the report ID 0 that Windows needs.
@@ -72,17 +77,17 @@ fn read(c: &HidColl, cmd: &[u8; 4]) -> Option<(i32, bool)> {
 
 pub fn poll(ctx: &mut PollContext) {
     for m in &MODES {
-        if ctx.is_claimed(VID, m.pid) {
+        if ctx.is_claimed(m.vid, m.pid) {
             continue;
         }
-        let colls = ctx.find(VID, m.pid, |c| c.page() == 0xFF0A && c.usage() == 1);
+        let colls = ctx.find(m.vid, m.pid, |c| c.page() == 0xFF0A && c.usage() == 1);
         let Some(c) = colls.first() else { continue };
         let base = DeviceStatus {
-            key: format!("waizowl_ogm:{VID:04x}:{:04x}", m.pid),
-            name: "WAIZOWL OGM mouse".into(),
+            key: format!("waizowl_ogm:{:04x}:{:04x}", m.vid, m.pid),
+            name: m.name.into(),
             kind: DeviceKind::Mouse,
             via: m.via.into(),
-            hw: Some((VID, m.pid)),
+            hw: Some((m.vid, m.pid)),
             grace_sec: 1800,
             ..Default::default()
         };
@@ -90,7 +95,7 @@ pub fn poll(ctx: &mut PollContext) {
             Some((level, charging)) => DeviceStatus { percent: level, charging, ..base },
             None => DeviceStatus { connected: false, ..base },
         };
-        ctx.add(s, VID, m.pid);
+        ctx.add(s, m.vid, m.pid);
     }
 }
 
@@ -107,6 +112,12 @@ mod tests {
         assert_eq!((sum + u32::from(r[64])) % 256, 0xA1);
         // Measured on the mouse: 41 00 81 01 -> checksum 0xDE.
         assert_eq!(r[64], 0xDE);
+    }
+
+    #[test]
+    fn keychron_m3_4k_capture() {
+        assert_eq!(decode(&[0x41, 0x00, 0x8C, 0x01, 0x00, 0x00, 0x49, 0x00, 0x02, 0x03, 0x05], &MODES[2].cmd), Some((73, false)));
+        assert_eq!(decode(&[0x41, 0x00, 0x8C, 0x01, 0x00, 0x01, 0x49, 0x00, 0x02, 0x03, 0x05], &MODES[2].cmd), Some((73, true)));
     }
 
     #[test]

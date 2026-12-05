@@ -157,6 +157,8 @@ fn poll_one(ctx: &mut PollContext, vid: u16, pid: u16) {
             full: r.full,
             ..base
         },
+        // Another maker's pad or an unknown Flydigi model under Microsoft's id: left to XInput.
+        None if (vid, pid) == XINPUT => return,
         None => DeviceStatus { connected: false, ..base },
     };
     ctx.add(s, vid, pid);
