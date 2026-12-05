@@ -5523,7 +5523,7 @@ impl App {
         let Some(f) = self.fonts.as_ref() else { return (1, 1, vec![0]) };
         let (icon_f, name_f, big_f, small_f) = (f.card_icon, f.card_name, f.card_big, f.card_small);
         let (w, pad) = (px(300.0), px(16.0));
-        let tall = px(320.0);
+        let tall = px(384.0);
         let mut cv = Canvas { w, h: tall, px: vec![0; (w * tall) as usize] };
         let mut y = pad;
         let glyph = device_icon(d, icon_f, light);

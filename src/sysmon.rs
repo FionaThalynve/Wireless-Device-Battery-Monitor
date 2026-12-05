@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use windows::Wdk::Graphics::Direct3D::{
     D3DKMT_ADAPTER_PERFDATA, D3DKMT_ADAPTERADDRESS, D3DKMT_ADAPTERINFO, D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2, D3DKMT_QUERYADAPTERINFO, D3DKMT_QUERYSTATISTICS,
-    D3DKMT_QUERYSTATISTICS_ADAPTER, D3DKMT_QUERYSTATISTICS_NODE, D3DKMT_QUERYSTATISTICS_QUERY_NODE, D3DKMTCloseAdapter, D3DKMTEnumAdapters2,
+    D3DKMT_QUERYSTATISTICS_ADAPTER, D3DKMT_QUERYSTATISTICS_NODE, D3DKMT_QUERYSTATISTICS_QUERY_NODE, D3DKMT_QUERYSTATISTICS_QUERY_SEGMENT, D3DKMT_QUERYSTATISTICS_SEGMENT, D3DKMTCloseAdapter, D3DKMTEnumAdapters2,
     D3DKMTQueryAdapterInfo, D3DKMTQueryStatistics, KMTQAITYPE_ADAPTERADDRESS, KMTQAITYPE_ADAPTERPERFDATA, KMTQUERYADAPTERINFOTYPE,
 };
 use windows::Win32::Devices::DeviceAndDriverInstallation::{CM_Get_DevNode_PropertyW, CR_SUCCESS, GUID_DEVCLASS_DISPLAY};
@@ -161,7 +161,7 @@ fn read_loop(target: WindowTarget, msg: u32) {
                 items.push(Sensor { status: sensor("ram", DeviceKind::Memory, percent), memory: Some((used, total)), net: None });
             }
             if let Some(percent) = gpu_load {
-                items.push(Sensor { status: sensor("gpu", DeviceKind::Gpu, percent), memory: None, net: None });
+                items.push(Sensor { status: sensor("gpu", DeviceKind::Gpu, percent), memory: gpu_memory(), net: None });
             }
         } else {
             cpu_prev = None;
@@ -440,6 +440,52 @@ fn busiest(before: &EngineTimes, after: &EngineTimes, elapsed: Duration, mut on_
 fn query_adapter<T>(adapter: u32, kind: KMTQUERYADAPTERINFOTYPE, answer: &mut T) -> bool {
     let mut ask = D3DKMT_QUERYADAPTERINFO { hAdapter: adapter, Type: kind, pPrivateDriverData: std::ptr::from_mut(answer).cast(), PrivateDriverDataSize: size_of::<T>() as u32 };
     unsafe { D3DKMTQueryAdapterInfo(&mut ask) }.is_ok()
+}
+
+fn dedicated_memory(segments: impl IntoIterator<Item = (u64, u32, u64, u64)>) -> Option<(u64, u64)> {
+    let mut adapters = BTreeMap::<u64, (u64, u64)>::new();
+    for (id, aperture, total, used) in segments {
+        if aperture == 0 && total > 0 {
+            let item = adapters.entry(id).or_default();
+            item.0 = item.0.checked_add(used)?;
+            item.1 = item.1.checked_add(total)?;
+        }
+    }
+    adapters.into_values().filter(|&(used, total)| used <= total).max_by_key(|&(_, total)| total)
+}
+
+/// Kernel-wide resident local video memory on the discrete adapter with the largest capacity.
+fn gpu_memory() -> Option<(u64, u64)> {
+    let mut adapters = [D3DKMT_ADAPTERINFO::default(); 16];
+    let mut list = D3DKMT_ENUMADAPTERS2 { NumAdapters: adapters.len() as u32, pAdapters: adapters.as_mut_ptr() };
+    unsafe { D3DKMTEnumAdapters2(&mut list) }.ok().ok()?;
+    let mut segments = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for a in adapters.iter().take((list.NumAdapters as usize).min(adapters.len())) {
+        let _ = unsafe { D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: a.hAdapter }) };
+        let id = (a.AdapterLuid.HighPart as u64) << 32 | u64::from(a.AdapterLuid.LowPart);
+        if !seen.insert(id) {
+            continue;
+        }
+        let mut q = D3DKMT_QUERYSTATISTICS { Type: D3DKMT_QUERYSTATISTICS_ADAPTER, AdapterLuid: a.AdapterLuid, ..Default::default() };
+        if unsafe { D3DKMTQueryStatistics(&mut q) }.is_err() {
+            continue;
+        }
+        let count = unsafe { q.QueryResult.AdapterInformation.NbSegments };
+        let mut local = Vec::new();
+        for segment in 0..count.min(128) {
+            let mut q = D3DKMT_QUERYSTATISTICS { Type: D3DKMT_QUERYSTATISTICS_SEGMENT, AdapterLuid: a.AdapterLuid, ..Default::default() };
+            q.Anonymous.QuerySegment = D3DKMT_QUERYSTATISTICS_QUERY_SEGMENT { SegmentId: segment };
+            if unsafe { D3DKMTQueryStatistics(&mut q) }.is_err() {
+                local.clear();
+                break;
+            }
+            let info = unsafe { q.QueryResult.SegmentInformation };
+            local.push((id, info.Aperture, info.CommitLimit, info.BytesResident));
+        }
+        segments.extend(local);
+    }
+    dedicated_memory(segments)
 }
 
 /// The running times now. An engine that had never run in `before` is not asked: it stays at 0.
@@ -791,6 +837,14 @@ mod tests {
     fn memory_is_read() {
         let (percent, used, total) = memory_load().unwrap();
         assert!((0..=100).contains(&percent) && used > 0 && used <= total);
+    }
+
+    #[test]
+    fn gpu_memory_uses_the_largest_dedicated_adapter() {
+        let segments = [(1, 0, 8_000, 2_000), (1, 1, 20_000, 10_000), (2, 0, 16_000, 6_000)];
+        assert_eq!(dedicated_memory(segments), Some((6_000, 16_000)));
+        assert_eq!(dedicated_memory([(1, 1, 2_000, 500)]), None);
+        assert_eq!(dedicated_memory([(1, 0, 100, 101)]), None);
     }
 
     #[test]
