@@ -47,7 +47,7 @@ const fn p(vid: u16, pid: u16, name: &'static str, group: &'static str, cable: b
     Product { vid, pid, name, group, cable }
 }
 
-const PRODUCTS: [Product; 93] = [
+const PRODUCTS: [Product; 95] = [
     p(0x3554, 0xF5BC, "Dark Project ME5 Pro", "darkproject-me5", false),
     // Redragon M916 family (K1NG), also Machenike's L7 Air 4K: receiver and cable, the same 08 04
     // read tested on an M916-ULT by MouseBatteryIndicator
@@ -195,6 +195,8 @@ const PRODUCTS: [Product; 93] = [
     p(0x3738, 0x00B0, "ENDORFY LIV Wireless", "liv", false),
     p(0x379A, 0x3308, "HATOR Quasar 3UL", "quasar3ul", false),
     p(0x3554, 0xF520, "Teevo Terra Pro", "f520", false), // #1144, same collections; unconfirmed
+    p(0x3554, 0xF548, "GravaStar Mercury M1 Pro", "f548", false), // same collections (#509, Discord)
+    p(0x379A, 0x3608, "Stellar wireless mouse", "stellar", false), // same collections (Discord)
 ];
 
 pub fn checksum(b: &[u8]) -> u8 {

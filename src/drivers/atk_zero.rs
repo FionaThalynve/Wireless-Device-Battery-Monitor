@@ -16,9 +16,11 @@ use crate::util::Deadline;
 
 const VID: u16 = 0x373B;
 /// The cable first: while charging it has the fresh reading.
-const ZERO: [u16; 4] = [0x1154, 0x124F, 0x1155, ZERO_M1];
+const ZERO: [u16; 5] = [0x1154, 0x124F, 0x1155, ZERO_M1, ZERO_PHANTOM];
 /// "Wireless mouse 8k dongle-M1": the same frames, read by its owner (#1149); a mouse of its own.
 const ZERO_M1: u16 = 0x12F5;
+/// ATK Phantom Ultimate: reported with the dongle-M1's collections (Discord); unconfirmed.
+const ZERO_PHANTOM: u16 = 0x12CD;
 const ZERO_CABLE: u16 = 0x1154;
 /// The 8K Nano dongle and the 1K / 8K dongles ATK's web driver reads the same way (battery-hub,
 /// atk-holtek.js; 10F0 / 10F1 not tried on hardware).
@@ -56,7 +58,11 @@ fn poll_zero(ctx: &mut PollContext) {
             continue;
         }
         ctx.claim(VID, pid); // keep CompX frames off this collection, also while asleep
-        let (key, name) = if pid == ZERO_M1 { ("atkzero:12f5", "ATK 8K mouse") } else { ("atkzero:1154", "ATK Zero") };
+        let (key, name) = match pid {
+            ZERO_M1 => ("atkzero:12f5", "ATK 8K mouse"),
+            ZERO_PHANTOM => ("atkzero:12cd", "ATK Phantom Ultimate"),
+            _ => ("atkzero:1154", "ATK Zero"),
+        };
         if ctx.out.iter().any(|o| o.key == key) {
             continue;
         }

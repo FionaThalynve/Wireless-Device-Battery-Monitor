@@ -478,6 +478,7 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | ATK 8K mouse (dongle-M1) | `373B:12F5`, the ATK Zero read, checked by its owner, [#1149](../../issues/1149) |
 | GANSS GS3104T-PRO | On the `05AC:024F` SONiX receiver: the device-info read, as a USB capture of the maker's software shows it ([#968](../../issues/968)); not tried on hardware here |
 | Teevo Terra Pro; LAMZU Orbital 8K / Crystal V2 8K | `3554:F520` (CompX report 8), `37B0:0048` / `37B0:0054` (LAMZU's feature query): reported with the same collections as the supported receivers, not confirmed, [#1144](../../issues/1144), [#1081](../../issues/1081), [#1150](../../issues/1150) |
+| GravaStar Mercury M1 Pro, Stellar, VXE R1 SE+ 1k dongle, ATK Phantom Ultimate | `3554:F548`, `379A:3608` (CompX report 8), `373B:133F` (ATK NK read), `373B:12CD` (ATK Zero read): reported with the same collections as supported receivers, not confirmed, [#509](../../issues/509), [#1134](../../issues/1134) |
 | MCHOSE A5 V2 Ultra on its cable | `41E4:1101`, and its second receiver `41E4:1102`: the same read as its receiver `3837:100C` (from [BrimDeck](https://github.com/MoFeng2223/BrimDeck), Apache-2.0, and [vigil-watt](https://github.com/evren-oct/vigil-watt), MIT); not tried on hardware here, [#1038](../../issues/1038) |
 | HyperX headsets on an Instant Pair receiver | Cloud III S Wireless and Cloud Flight 2 on the shared receiver `03F0:01BF` / `01C5`, e.g. one built into another HyperX device (protocol from [HyperBatteryMonitor](https://github.com/davidsantanaalves/HyperBatteryMonitor), MIT; collections checked on a Cloud III S in [#1036](../../issues/1036)); not tried on hardware here |
 | Akko 8K receivers | `38EE:000F` (Dash V9 Ultra, Tan 8) and `38EE:000C` (V9 Dash Pro): level and charging (from [TaskbarVitals](https://github.com/symNistaken/TaskbarVitals), GPL-3.0, checked on both there); not tried on hardware here, [#637](../../issues/637) |
@@ -697,7 +698,6 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | Dell Pro KM5221W (keyboard and mouse) | `413C:2514` | No documented battery read; commands are not guessed | [#404](../../issues/404) |
 | Dell Pro 5 KB526 / MS526 | `FFFF:BACE` | No documented battery read; commands are not guessed | [#405](../../issues/405) |
 | ME5 1K Receiver | `3554:F5B9` | Not among the documented CompX ids; commands are not guessed | [#423](../../issues/423) |
-| "2.4G Wireless Receiver" mouse | `3554:F548` | Not among the documented CompX ids; commands are not guessed | [#509](../../issues/509) |
 | EWEADN Z7 | `3554:F515` | Not among the documented CompX ids; commands are not guessed | [#548](../../issues/548) |
 | AULA F75Max | `0C45:800A` | No documented protocol for this SONiX id; commands are not guessed | [#416](../../issues/416) |
 | NK mouse 8K NANO dongle | `373B:11DC` | No documented CompX battery protocol for this receiver (`373B:11FE` is supported); commands are not guessed | [#417](../../issues/417) |
