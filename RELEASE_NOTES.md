@@ -1,4 +1,4 @@
-# BatteryHub v2.6 (Rust)
+# BatteryHub v2.7 (Rust)
 
 An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of [krisgfx9/Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). All credit for the original idea, look and device protocols goes to the original project.
 
@@ -6,10 +6,27 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v2.6.exe` | Setup: Install / Update / Uninstall |
+| `BatteryHub-Taskbar-Setup-v2.7.exe` | Setup: Install / Update / Uninstall |
 | `SHA256SUMS.txt` | Checksum |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
+
+## New in v2.7
+
+### Added
+
+- **The GPU card shows dedicated video memory** (used, available, total), by [GooDAnDReaDY](https://github.com/GooDAnDReaDY) (#1153).
+- **More devices**, many of them not tried on hardware here. The full list with ids is in the README.
+  - **Mice:** Keychron M3 4K, VAXEE NP-01S V3, LAMZU Orbital 8K (Maya X V2) and Crystal V2 8K dongles (#1081, #1150), MCHOSE A5 Ultra first generation (#1135), ATK 8K dongle-M1 (#1149), Teevo Terra Pro (#1144), Rapoo VT3 Pro V2 ([AustinAatrox](https://github.com/AustinAatrox), #1146).
+  - **Keyboards and pads:** GANSS GS3104T-PRO (#968), SXS-W910 macro pad (#1140).
+  - **Controllers and headsets:** Flydigi Direwolf 4 and Sony WF-1000XM5 with left, right and case levels ([wsersigma228](https://github.com/wsersigma228), #1147, #1148), GameSir Nova Vision ([stranded-ER](https://github.com/stranded-ER), #1142).
+  - **Not confirmed yet:** GravaStar Mercury M1 Pro, `379A:3608` Stellar, ARDOR GAMING Alpha, the VXE R1 SE+ 1K dongle (#1134) and ATK Phantom Ultimate.
+
+### Fixed
+
+- **Logitech G522, PRO X 2 and A20 X could show a wrong level while G HUB was running** (for example 30 % instead of 60 %). Diagnosed and tested on a G522 by [golxs](https://github.com/golxs).
+- **ARDOR GAMING Fury V2** shows a level again when its battery frames change after charging (#792).
+- The shared receiver `3554:F53C` is now listed as "Wireless mouse".
 
 ## New in v2.6
 

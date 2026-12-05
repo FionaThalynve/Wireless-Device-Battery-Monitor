@@ -1,6 +1,6 @@
 <p align="center"><img src="res/batteryhub.png" width="112" alt="BatteryHub icon"></p>
 
-<h1 align="center">BatteryHub v2.6</h1>
+<h1 align="center">BatteryHub v2.7</h1>
 
 <p align="center">
 <b>An ultra-lightweight Rust implementation of BatteryHub for Windows.</b><br>
@@ -53,7 +53,7 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 
 ## Download
 
-Get **`BatteryHub-Taskbar-Setup-v2.6.exe`** from the [**latest release**](../../releases/latest), run it and click **Install**.
+Get **`BatteryHub-Taskbar-Setup-v2.7.exe`** from the [**latest release**](../../releases/latest), run it and click **Install**.
 
 - No administrator rights needed (per-user install).
 - Already installed? Use *Check for updates...* in the right-click menu, or run the new setup and click **Update**.
@@ -795,7 +795,7 @@ BatteryHub is not made by one person alone. Thank you to everyone who helped!
 - **[@Galako](https://github.com/Galako)**: sitting left of the weather button (#866) and *Colour by level* (#867).
 - **[@TrolekGaming](https://github.com/TrolekGaming)**: Dark Project ALU87A Onionite and Novus SE, GSky protocol (#860).
 - **[@stefan1575](https://github.com/stefan1575)**: VXE MAD R (#865).
-- **[@GooDAnDReaDY](https://github.com/GooDAnDReaDY)**: Sony WH-1000XM5 query (#868), network traffic totals and the speed test shortcut (#1119).
+- **[@GooDAnDReaDY](https://github.com/GooDAnDReaDY)**: Sony WH-1000XM5 query (#868), network traffic totals and the speed test shortcut (#1119), video memory on the GPU card (#1153).
 - **[@MoDGo3](https://github.com/MoDGo3)**: Mars68 PRO charging on its cable (#887).
 - **[@zhixia11](https://github.com/zhixia11)**: Rapoo VT9 PRO charging (#897), the network speed widget (#1099, #1125).
 - **[@ncbachh](https://github.com/ncbachh)**: widgets that move with an auto-hidden taskbar (the idea of #902).
@@ -834,6 +834,7 @@ BatteryHub is not made by one person alone. Thank you to everyone who helped!
 - **[@stranded-ER](https://github.com/stranded-ER)**: GameSir Nova Vision receiver (#1142).
 - **[@AustinAatrox](https://github.com/AustinAatrox)**: Rapoo VT3 Pro V2 (#1146).
 - **[@wsersigma228](https://github.com/wsersigma228)**: Sony WF-1000XM5 levels, Flydigi Direwolf 4 (#1147, #1148).
+- **[@golxs](https://github.com/golxs)**: Logitech G522 on its cable, and the fix for its wrong level beside G HUB.
 - **[@ferloom](https://github.com/ferloom)**: author and maintainer.
 - **Claude (AI, by Anthropic)**: writes much of the code together with ferloom: drivers, the taskbar strip, the dashboard and the setup.
 - **Daniel Gutschalk**: ROCCAT Syn Max Air headset driver.
