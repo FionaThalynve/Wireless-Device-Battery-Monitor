@@ -6203,6 +6203,11 @@ impl App {
         }
     }
 
+    fn strip_windows(&self) -> impl Iterator<Item = HWND> + '_ {
+        std::iter::once(self.strip)
+            .chain(self.mirrors.iter().chain(&self.parked).chain(&self.sensor_strips).map(|m| m.1))
+    }
+
     /// A low-level hook is only needed while a clicked card is waiting for an outside click. It is
     /// installed on this thread, which already has the message loop the hook call needs.
     fn watch_outside_click(&mut self) {
@@ -6231,9 +6236,7 @@ impl App {
         if self.card_pinned.is_none() || self.card_dismiss != settings::CardDismiss::OutsideClick {
             return;
         }
-        let mut strips = std::iter::once(self.strip)
-            .chain(self.mirrors.iter().chain(&self.parked).chain(&self.sensor_strips).map(|m| m.1));
-        if Self::point_in_window(self.card, pt) || strips.any(|s| Self::point_in_window(s, pt)) {
+        if Self::point_in_window(self.card, pt) || self.strip_windows().any(|s| Self::point_in_window(s, pt)) {
             return;
         }
         dbg_log("click outside the card");
@@ -6262,6 +6265,13 @@ impl App {
     /// TIMER_AWAY: keeps the card while the mouse is on it, and closes it once the mouse has been
     /// on neither the card nor the strip for a moment.
     fn away_step(&mut self) {
+        let mut pt = POINT::default();
+        if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+            self.away_step_at(unsafe { WindowFromPoint(pt) }, Instant::now());
+        }
+    }
+
+    fn away_step_at(&mut self, under: HWND, now: Instant) {
         // A clicked card in the default mode is not bound to the mouse at all; a chip menu
         // or the in-place DPI editor keeps it open as well, wherever the mouse is.
         if !closes_when_away(self.card_pinned.is_some(), self.card_dismiss)
@@ -6271,15 +6281,16 @@ impl App {
             self.card_away = None;
             return;
         }
-        let mut pt = POINT::default();
-        let under = unsafe { GetCursorPos(&mut pt).is_ok().then(|| WindowFromPoint(pt)) };
-        if under.is_some_and(|w| w == self.card) && self.card_anim.showing {
+        // WindowFromPoint skips hidden windows, including an auto-hidden strip.
+        if self.card_anim.showing && !under.0.is_null()
+            && (under == self.card || self.strip_windows().any(|strip| under == strip))
+        {
             self.card_away = None;
             return;
         }
         self.set_card_scrub(None);
-        let since = *self.card_away.get_or_insert_with(Instant::now);
-        if since.elapsed().as_millis() >= CARD_AWAY_MS {
+        let since = *self.card_away.get_or_insert(now);
+        if now.duration_since(since).as_millis() >= CARD_AWAY_MS {
             self.hide_tip();
         }
     }
@@ -6623,16 +6634,15 @@ impl App {
         let hit = self.view(on).and_then(|v| v.hits.iter().find(|h| x >= h.0 && x < h.1).map(|h| (h.2, h.0, h.1)));
         let under = hit.and_then(|h| self.strip_device(on, h.0));
         let mode = under.as_ref().map_or(settings::CardOpen::HoverCard, |d| settings::card_open(SETTINGS_KEY, &d.key));
-        // Mouse on the strip: the card stays, whatever it was opened by. Cancel the away timer
-        // even when away_step() had just cleared `card_away` while the mouse was on the card.
         self.card_away = None;
-        unsafe {
-            let _ = KillTimer(Some(self.main), TIMER_AWAY);
-        }
-        // A pinned card owns the hover state: no highlight while it is open.
+        // A clicked card in mouse-leave mode keeps its timer across strip visits. Auto-hide can
+        // move the strip away without a corresponding WM_MOUSELEAVE.
         if self.card_pinned.is_some() {
             self.set_hovered(HWND::default(), None);
             return;
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.main), TIMER_AWAY);
         }
         // The hover highlight (like Windows' own taskbar buttons) in every mode, "Nothing" included.
         self.set_hovered(on, hit.map(|(index, _, _)| index));
@@ -6704,14 +6714,25 @@ impl App {
         self.tooltip_off();
         self.show_card(i, strip, from, to);
         self.card_pinned = Some((key.clone(), strip));
-        self.card_dismiss = settings::card_dismiss(SETTINGS_KEY, &key);
-        if self.card_dismiss == settings::CardDismiss::OutsideClick {
+        self.watch_card_dismissal(settings::card_dismiss(SETTINGS_KEY, &key));
+        // The click card is independent of hover: no highlighted strip under the pinned card.
+        self.set_hovered(HWND::default(), None);
+    }
+
+    fn watch_card_dismissal(&mut self, mode: settings::CardDismiss) {
+        self.card_dismiss = mode;
+        self.card_away = None;
+        if mode == settings::CardDismiss::OutsideClick {
+            unsafe {
+                let _ = KillTimer(Some(self.main), TIMER_AWAY);
+            }
             self.watch_outside_click();
         } else {
             self.stop_watching_clicks();
+            unsafe {
+                SetTimer(Some(self.main), TIMER_AWAY, 50, None);
+            }
         }
-        // The click card is independent of hover: no highlighted strip under the pinned card.
-        self.set_hovered(HWND::default(), None);
     }
 
     /// The short tooltip ("Mouse: 80% (charging)") above (or beside) device `i` of `strip`.
@@ -11885,6 +11906,42 @@ mod tests {
         assert!(closes_when_away(false, OutsideClick)); // a hover card always follows the mouse
         assert!(closes_when_away(true, Away));
         assert!(!closes_when_away(true, OutsideClick));
+    }
+
+    #[test]
+    fn clicked_away_card_survives_strip_reentry_and_closes_without_a_leave_message() {
+        use std::time::Duration;
+
+        let owner = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None)
+        }.unwrap();
+        let mut app = App { main: owner, card: owner, ..Default::default() };
+        let strip = HWND(1 as *mut _);
+        app.strip = strip;
+        app.card_pinned = Some(("test:clicked-card".into(), strip));
+        app.card_anim.visible = true;
+        app.card_anim.showing = true;
+        app.watch_card_dismissal(settings::CardDismiss::Away);
+
+        let now = Instant::now();
+        let delay = Duration::from_millis(CARD_AWAY_MS as u64);
+        let elsewhere = HWND::default();
+        app.away_step_at(elsewhere, now);
+        app.hover(strip, 0, 0);
+        app.away_step_at(strip, now + delay);
+        app.away_step_at(owner, now + delay * 2);
+        let stayed_open = app.card_anim.showing && app.card_away.is_none();
+        let timer_survived_reentry = unsafe { KillTimer(Some(owner), TIMER_AWAY) }.is_ok();
+        // The taskbar may vanish without delivering WM_MOUSELEAVE to the strip.
+        app.away_step_at(elsewhere, now + delay * 3);
+        let stayed_open_during_grace = app.card_anim.showing;
+        app.away_step_at(elsewhere, now + delay * 4);
+        let dismissed = !app.card_anim.showing && app.card_pinned.is_none();
+        unsafe { DestroyWindow(owner) }.unwrap();
+        assert!(stayed_open);
+        assert!(timer_survived_reentry);
+        assert!(stayed_open_during_grace);
+        assert!(dismissed);
     }
 
     #[test]
