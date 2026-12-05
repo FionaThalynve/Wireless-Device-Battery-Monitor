@@ -11,10 +11,12 @@
 //! confirmed on hardware in HaloBattery issue #103); implemented here from those facts.
 //!
 //!   frame     51 LL 00 <payload>                LL = payload length + 1 (G522, A20 X: 50 23 LL 00 <payload>)
-//!   direct    payload <feature index> <function | 01> <params>; the reply echoes the index, data at 2
-//!   bridge    payload <bridge> 11 <size hi> <size lo> 00 <headset feature index> <function | 01> <params>
+//!   direct    payload <feature index> <function | sw> <params>; the reply echoes both, data at 2
+//!   bridge    payload <bridge> 11 <size hi> <size lo> 00 <headset feature index> <function | sw> <params>
 //!             the receiver acknowledges (<bridge> 11), the headset answers
-//!             <bridge> 10 .. .. 00 <index> <function> <data>   (<index> FF = rejected)
+//!             <bridge> 10 .. .. 00 <index> <function | sw> <data>   (<index> FF = rejected)
+//!   sw is our own software id 0B: G HUB talks to the same receiver with 1, and its replies must
+//!   not be taken for ours (a G522 showed 30 % that way; found and tested on it by golxs on Discord).
 //!   event     <bridge> 00 00 CC                 headset connected (CC 1) / disconnected (CC 0)
 //!
 //! Read: Root (index 0) function 0 with feature id 0003 gives the receiver's bridge index; through the
@@ -43,8 +45,10 @@ const MODELS: [(u16, &[u8], &str, bool); 3] = [
     (PID, &[REPORT], "Logitech G PRO X 2 LIGHTSPEED", true),
     (0x0B18, &[0x50, 0x23], "Logitech G522 LIGHTSPEED", false), (0x0B35, &[0x50, 0x23], "Logitech ASTRO A20 X", false),
 ];
-const SW: u8 = 0x01;
+const SW: u8 = 0x0B;
+/// The receiver's bridge function with the id it acknowledges (11); only the headset's message carries SW.
 const BRIDGE_SEND: u8 = 0x10;
+const BRIDGE_CALL: u8 = BRIDGE_SEND | 0x01;
 const FEATURE_BRIDGE: u16 = 0x0003;
 const FEATURE_BATTERY: u16 = 0x0104;
 const LEGACY: [u8; 10] = [0x51, 0x08, 0x00, 0x03, 0x1A, 0x00, 0x03, 0x00, 0x04, 0x0A];
@@ -78,14 +82,14 @@ pub fn direct(pre: &[u8], index: u8, function: u8, params: &[u8]) -> [u8; 64] {
 
 pub fn bridged(pre: &[u8], bridge: u8, index: u8, function: u8, params: &[u8]) -> [u8; 64] {
     let size = 3 + params.len();
-    let mut p = vec![bridge, BRIDGE_SEND | SW, (size >> 8) as u8 & 0x0F, size as u8, 0x00, index, (function & 0xF0) | SW];
+    let mut p = vec![bridge, BRIDGE_CALL, (size >> 8) as u8 & 0x0F, size as u8, 0x00, index, (function & 0xF0) | SW];
     p.extend_from_slice(params);
     frame(pre, &p)
 }
 
 /// Data of a direct reply for feature `index`.
 pub fn direct_reply(p: &[u8], index: u8) -> Option<Vec<u8>> {
-    (p.len() >= 2 && p[0] == index).then(|| p[2..].to_vec())
+    (p.len() >= 2 && p[0] == index && p[1] & 0x0F == SW).then(|| p[2..].to_vec())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -99,7 +103,7 @@ pub enum Bridge {
 
 /// Classifies one received payload while waiting for the headset's answer for its feature `index`.
 pub fn bridge_reply(p: &[u8], bridge: u8, index: u8) -> Bridge {
-    if p.len() >= 4 && p[0] == 0xFF && p[1] == bridge && p[2] == (BRIDGE_SEND | SW) {
+    if p.len() >= 4 && p[0] == 0xFF && p[1] == bridge && p[2] == BRIDGE_CALL {
         return Bridge::Rejected;
     }
     if p.len() < 2 || p[0] != bridge {
@@ -112,14 +116,14 @@ pub fn bridge_reply(p: &[u8], bridge: u8, index: u8) -> Bridge {
         return Bridge::Other;
     }
     match p[1] & 0x0F {
-        SW => return Bridge::Ack,
+        0x01 => return Bridge::Ack,
         0 => {}
         _ => return Bridge::Other,
     }
     if p.len() < 7 || p[4] != 0x00 {
         return Bridge::Other;
     }
-    if p[5] == index {
+    if p[5] == index && p[6] & 0x0F == SW {
         Bridge::Answer(p[7..].to_vec())
     } else if p[5] == 0xFF && p[6] == index {
         Bridge::Rejected
@@ -356,9 +360,9 @@ mod tests {
     #[test]
     fn g522_on_its_cable() {
         // The owner's replies: feature 0104 at index 5, then 67 %, charging.
-        let root = [0x50, 0x23, 0x06, 0x00, 0x00, 0x01, 0x05, 0x00, 0x03];
+        let root = [0x50, 0x23, 0x06, 0x00, 0x00, 0x0B, 0x05, 0x00, 0x03];
         assert_eq!(payload(G522, &root).and_then(|p| direct_reply(p, 0)).unwrap()[0], 5);
-        let battery = [0x50, 0x23, 0x06, 0x00, 0x05, 0x01, 0x43, 0x46, 0x02];
+        let battery = [0x50, 0x23, 0x06, 0x00, 0x05, 0x0B, 0x43, 0x46, 0x02];
         assert_eq!(payload(G522, &battery).and_then(|p| direct_reply(p, 5)).and_then(|d| parse_battery(&d)), Some((67, true, false)));
     }
 
@@ -369,13 +373,13 @@ mod tests {
     #[test]
     fn frames() {
         // Root.getFeature(0003): 51 05 00 00 01 00 03
-        assert_eq!(direct(P, 0, 0, &[0x00, 0x03])[..7], [0x51, 0x05, 0x00, 0x00, 0x01, 0x00, 0x03]);
-        assert_eq!(direct(G522, 0, 0, &[0x00, 0x03])[..8], [0x50, 0x23, 0x05, 0x00, 0x00, 0x01, 0x00, 0x03]);
+        assert_eq!(direct(P, 0, 0, &[0x00, 0x03])[..7], [0x51, 0x05, 0x00, 0x00, 0x0B, 0x00, 0x03]);
+        assert_eq!(direct(G522, 0, 0, &[0x00, 0x03])[..8], [0x50, 0x23, 0x05, 0x00, 0x00, 0x0B, 0x00, 0x03]);
         let g = frame(G522, &[0x00, 0x01, 0x03, 0x00, 0x00]);
         assert_eq!(payload(G522, &g), Some(&[0x00, 0x01, 0x03, 0x00, 0x00][..]));
         assert_eq!(payload(P, &g), None);
         // Through bridge 3, headset Root.getFeature(0104): sub-message 00 00 01 01 04 (5 bytes).
-        assert_eq!(bridged(P, 3, 0, 0, &[0x01, 0x04])[..12], [0x51, 0x0A, 0x00, 0x03, 0x11, 0x00, 0x05, 0x00, 0x00, 0x01, 0x01, 0x04]);
+        assert_eq!(bridged(P, 3, 0, 0, &[0x01, 0x04])[..12], [0x51, 0x0A, 0x00, 0x03, 0x11, 0x00, 0x05, 0x00, 0x00, 0x0B, 0x01, 0x04]);
         assert_eq!(payload(P, &rx(&[0x00, 0x01, 0x03, 0x00, 0x00])), Some(&[0x00, 0x01, 0x03, 0x00, 0x00][..]));
         assert_eq!(payload(P, &[0x50, 0x02, 0x00, 0x00]), None);
     }
@@ -383,7 +387,7 @@ mod tests {
     #[test]
     fn direct_replies() {
         // Root answers the bridge index (3), as in Solaar's dump of a PRO X 2.
-        let r = rx(&[0x00, 0x01, 0x03, 0x00, 0x00]);
+        let r = rx(&[0x00, 0x0B, 0x03, 0x00, 0x00]);
         assert_eq!(payload(P, &r).and_then(|p| direct_reply(p, 0)), Some(vec![0x03, 0x00, 0x00]));
     }
 
@@ -391,7 +395,7 @@ mod tests {
     fn bridge_replies() {
         assert_eq!(bridge_reply(&[0x03, 0x11, 0x00, 0x05], 3, 4), Bridge::Ack);
         // Battery feature 4: 75 %, discharging.
-        let answer = [0x03, 0x10, 0x00, 0x06, 0x00, 0x04, 0x01, 75, 0x00, 0x00];
+        let answer = [0x03, 0x10, 0x00, 0x06, 0x00, 0x04, 0x0B, 75, 0x00, 0x00];
         assert_eq!(bridge_reply(&answer, 3, 4), Bridge::Answer(vec![75, 0x00, 0x00]));
         assert_eq!(parse_battery(&[75, 0x00, 0x00]), Some((75, false, false)));
         assert_eq!(parse_battery(&[60, 0x00, 0x01]), Some((60, true, false)));
@@ -401,7 +405,10 @@ mod tests {
         assert_eq!(bridge_reply(&[0xFF, 0x03, 0x11, 0x05], 3, 4), Bridge::Rejected);
         assert_eq!(bridge_reply(&[0x03, 0x00, 0x00, 0x00], 3, 4), Bridge::Disconnected);
         assert_eq!(bridge_reply(&[0x03, 0x00, 0x00, 0x01], 3, 4), Bridge::Other);
-        assert_eq!(bridge_reply(&[0x03, 0x10, 0x00, 0x06, 0x00, 0x02, 0x01, 75], 3, 4), Bridge::Other);
+        assert_eq!(bridge_reply(&[0x03, 0x10, 0x00, 0x06, 0x00, 0x02, 0x0B, 75], 3, 4), Bridge::Other);
+        // The same feature answered to another program (G HUB, sw 1) is not ours.
+        assert_eq!(bridge_reply(&[0x03, 0x10, 0x00, 0x06, 0x00, 0x04, 0x01, 30], 3, 4), Bridge::Other);
+        assert_eq!(direct_reply(&[0x00, 0x01, 0x01], 0), None);
     }
 
     #[test]
