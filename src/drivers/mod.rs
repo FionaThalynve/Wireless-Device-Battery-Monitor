@@ -69,6 +69,7 @@ pub mod eweadn_s9;
 pub mod eweadn_x23;
 pub mod finalmouse;
 pub mod flydigi;
+pub mod flydigi_station;
 pub mod fnatic;
 pub mod fractal;
 pub mod galaxy_buds;
