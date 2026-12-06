@@ -1,4 +1,4 @@
-# BatteryHub v2.7 (Rust)
+# BatteryHub v2.8 (Rust)
 
 An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of [krisgfx9/Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). All credit for the original idea, look and device protocols goes to the original project.
 
@@ -6,10 +6,25 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v2.7.exe` | Setup: Install / Update / Uninstall |
+| `BatteryHub-Taskbar-Setup-v2.8.exe` | Setup: Install / Update / Uninstall |
 | `SHA256SUMS.txt` | Checksum |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
+
+## New in v2.8
+
+### Added
+
+- **Device display options are grouped under *Information display*** and **new devices get defaults** you can set per kind (all devices, mice, keyboards, headsets) from a device's menu or in *Settings*. Menu changes stay in the open menu. By [MengQingSSSS](https://github.com/MengQingSSSS) (#1145, #1065).
+- **Smoother edges** on the hover card's bars, chips and markers, by [MonsterXia](https://github.com/MonsterXia) (#1164).
+- **More devices**, many of them not tried on hardware here. The full list with ids is in the README.
+  - **Mice:** DAREU A950GM over 2.4 GHz ([tanoqirue](https://github.com/tanoqirue), #1158).
+  - **Not confirmed yet:** AJAZZ AJ199 4K `3554:F567` (#1154) and Lofree Hypace `3554:FB16` / cable `FB14` (#1169).
+
+### Fixed
+
+- **Sony WH-1000XM5 and other headbands were shown as earbuds** with a wrong level; they are now asked for their single level first (#1160).
+- **A click-opened card closes when the taskbar auto-hides**, by [MengQingSSSS](https://github.com/MengQingSSSS) (#1145).
 
 ## New in v2.7
 
