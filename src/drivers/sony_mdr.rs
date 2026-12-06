@@ -133,18 +133,30 @@ fn case(p: &[u8]) -> Option<(i32, bool)> {
     Some((level(percent).filter(|&l| l > 0)?, charging == 1))
 }
 
-fn session(socket: &Socket, newer: bool) -> Option<Reading> {
+/// Sony's earbuds are WF-xxxx or LinkBuds; headbands (WH-, WI-, MDR-) answer the earbuds query too,
+/// with one side missing, so they are asked for their single level first (#1160).
+fn earbuds_by_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("wf-") || name.contains("wf1000") || name.contains("linkbuds") || name.contains("buds")
+}
+
+fn session(socket: &Socket, newer: bool, buds_first: bool) -> Option<Reading> {
     let mut s = Session { socket, end: Deadline::in_ms(if newer { 7000 } else { 4000 }), seq: 0, buf: Vec::new() };
     s.ask(&[0x00, 0x00], &[0x01], 1200); // some answer nothing until asked this
     if newer {
-        // Earbuds first: they also answer the single query, with one level for both.
+        // Earbuds are asked for their sides first: they also answer the single query, with one
+        // level for both. A headband is asked the single query first, as it answers the earbuds one
+        // with a missing side.
+        if !buds_first && let Some(r) = s.ask(&[0x22, SINGLE], &[0x23, SINGLE], 1200).and_then(|p| single(&p)) {
+            return Some(r);
+        }
         for (buds, cradle) in V2_BUDS {
             if let Some(mut b) = s.ask(&[0x22, buds], &[0x23, buds], 1200).and_then(|p| dual(&p)) {
                 b.case = s.ask(&[0x22, cradle], &[0x23, cradle], 800).and_then(|p| case(&p));
                 return Reading::earbuds(b);
             }
         }
-        if let Some(r) = s.ask(&[0x22, SINGLE], &[0x23, SINGLE], 1200).and_then(|p| single(&p)) {
+        if buds_first && let Some(r) = s.ask(&[0x22, SINGLE], &[0x23, SINGLE], 1200).and_then(|p| single(&p)) {
             return Some(r);
         }
     }
@@ -157,7 +169,7 @@ fn session(socket: &Socket, newer: bool) -> Option<Reading> {
 }
 
 fn read(d: &Device) -> Option<Reading> {
-    SERVICES.iter().find_map(|&service| session(&Socket::connect(d.addr, service)?, service == SERVICES[1]))
+    SERVICES.iter().find_map(|&service| session(&Socket::connect(d.addr, service)?, service == SERVICES[1], earbuds_by_name(&d.name)))
 }
 
 #[cfg(test)]
@@ -180,6 +192,16 @@ mod tests {
         let mut bad = f.clone();
         bad[7] ^= 1;
         assert_eq!(take(&mut bad), None);
+    }
+
+    #[test]
+    fn headbands_are_not_earbuds() {
+        for name in ["WF-1000XM5", "LinkBuds S", "WF-C700N"] {
+            assert!(earbuds_by_name(name), "{name}");
+        }
+        for name in ["WH-1000XM5", "WI-C100", "MDR-XB950", "Sony XB"] {
+            assert!(!earbuds_by_name(name), "{name}");
+        }
     }
 
     #[test]
