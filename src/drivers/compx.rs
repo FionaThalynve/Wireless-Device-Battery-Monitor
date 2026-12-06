@@ -47,7 +47,7 @@ const fn p(vid: u16, pid: u16, name: &'static str, group: &'static str, cable: b
     Product { vid, pid, name, group, cable }
 }
 
-const PRODUCTS: [Product; 96] = [
+const PRODUCTS: [Product; 99] = [
     p(0x3554, 0xF5BC, "Dark Project ME5 Pro", "darkproject-me5", false),
     // Redragon M916 family (K1NG), also Machenike's L7 Air 4K: receiver and cable, the same 08 04
     // read tested on an M916-ULT by MouseBatteryIndicator
@@ -125,6 +125,11 @@ const PRODUCTS: [Product; 96] = [
     // counts; a receiver that does not answer is left out.
     p(0x3554, 0xF53E, "Dark Project Nexus", "f53e", false), // #52, #614
     p(0x3554, 0xF539, "ARDOR GAMING Alpha", "f539", false),
+    p(0x3554, 0xF567, "AJAZZ AJ199 4K", "f567", false), // #1154, three reporters, same collections
+    // Lofree Hypace (#1169): its owner reads 03 link, 04 level byte 6, charging byte 7, mV bytes 8-9
+    // big-endian on the receiver; the cable shares the group. Not tried on hardware here.
+    p(0x3554, 0xFB16, "Lofree Hypace", "lofree-hypace", false),
+    p(0x3554, 0xFB14, "Lofree Hypace", "lofree-hypace", true),
     p(0x3554, 0xF55D, "Redragon mouse", "f55d", false), // #655, #656
     p(0x3554, 0xFB3F, "IO Aurora Pro", "fb3f", false), // #626, #673
     p(0x3554, 0xFB50, "VGN DragonFly F1 SE", "fb50", false), // #701
