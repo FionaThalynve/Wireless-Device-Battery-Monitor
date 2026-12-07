@@ -8506,12 +8506,28 @@ fn monitor_id(bar: HWND) -> String {
     let Some(mi) = monitor_info(bar) else { return String::new() };
     let device = batteryhub::util::from_wide(&mi.szDevice);
     unsafe {
-        let mut dd = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
-        if EnumDisplayDevicesW(&windows::core::HSTRING::from(device.as_str()), 0, &mut dd, 1 /* EDD_GET_DEVICE_INTERFACE_NAME */).as_bool() {
+        // An output can list monitors that are no longer attached (a closed laptop panel) before the
+        // active one: take the first that is attached, else the first (#1168).
+        let name = windows::core::HSTRING::from(device.as_str());
+        let mut first = String::new();
+        for index in 0..8 {
+            let mut dd = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+            if !EnumDisplayDevicesW(&name, index, &mut dd, 1 /* EDD_GET_DEVICE_INTERFACE_NAME */).as_bool() {
+                break;
+            }
             let id = batteryhub::util::from_wide(&dd.DeviceID);
-            if !id.is_empty() {
+            if id.is_empty() {
+                continue;
+            }
+            if dd.StateFlags.0 & 1 /* DISPLAY_DEVICE_ACTIVE */ != 0 {
                 return id;
             }
+            if first.is_empty() {
+                first = id;
+            }
+        }
+        if !first.is_empty() {
+            return first;
         }
     }
     device
