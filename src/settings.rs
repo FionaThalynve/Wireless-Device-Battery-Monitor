@@ -1445,6 +1445,9 @@ pub fn append_device_menus(
             let id = |item: usize| MENU_BASE + i * STRIDE + item;
             // System sensors have their own readings and settings.
             let sys = d.is_system();
+            // The network sensor has no icon of its own: custom and glowing icons do not apply.
+            let network = d.kind == DeviceKind::Network;
+            let icon_flags = if network { MF_GRAYED } else { MF_ENABLED };
             let state = if sys { d.level_in(units) } else { d.charge_text() };
             let _ = AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, &hs(&format!("{} - {state}", d.name)));
             let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
@@ -1461,11 +1464,11 @@ pub fn append_device_menus(
                 let _ = AppendMenuW(sub, MF_STRING | grey, id(item), &hs(&tr(label)));
                 icons.set(sub, id(item) as u32, false, g);
             }
-            if d.kind == DeviceKind::Network {
+            if network {
                 let _ = AppendMenuW(sub, MF_STRING, id(ITEM_SPEED_TEST), &hs(&tr("Internet speed test (browser)...")));
                 icons.set(sub, id(ITEM_SPEED_TEST) as u32, false, glyph::STATISTICS);
             }
-            if !sys || d.kind == DeviceKind::Network {
+            if !sys || network {
                 let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
             }
             let _ = AppendMenuW(sub, MF_STRING, id(ITEM_RENAME), &hs(&tr("Rename device...")));
@@ -1474,8 +1477,9 @@ pub fn append_device_menus(
                 let _ = AppendMenuW(sub, MF_STRING, id(ITEM_RESET_NAME), &hs(&tr("Use the device's own name")));
                 icons.set(sub, id(ITEM_RESET_NAME) as u32, false, glyph::RESET);
             }
-            // The user's own icon overrides the built-in one (#476).
-            let _ = AppendMenuW(sub, MF_STRING, id(ITEM_CUSTOM_ICON), &hs(&tr("Custom icon...")));
+            // The user's own icon overrides the built-in one (#476). The network sensor draws
+            // speeds instead of an icon, so choosing one is not offered there.
+            let _ = AppendMenuW(sub, MF_STRING | icon_flags, id(ITEM_CUSTOM_ICON), &hs(&tr("Custom icon...")));
             icons.set(sub, id(ITEM_CUSTOM_ICON) as u32, false, glyph::PICTURE);
             // Always show the reset entry, so it is easy to find after setting a custom icon; it is
             // clickable only while an icon of the user's is actually saved.
@@ -1598,7 +1602,7 @@ pub fn append_device_menus(
             }
             append_icon_colours(sub, &id, icon_color(settings_key, &d.key), brand_rgb(d.vid).is_some(), icons);
             let check = if glow(settings_key, &d.key) { MF_CHECKED } else { MF_UNCHECKED };
-            let _ = AppendMenuW(sub, MF_STRING | check, id(ITEM_GLOW), &hs(&tr("Glowing icon")));
+            let _ = AppendMenuW(sub, MF_STRING | icon_flags | check, id(ITEM_GLOW), &hs(&tr("Glowing icon")));
             icons.set(sub, id(ITEM_GLOW) as u32, false, glyph::GLOW);
             if !sys {
                 append_warning_levels(sub, &id, threshold(settings_key, &d.key), icons);
