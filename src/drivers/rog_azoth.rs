@@ -21,7 +21,7 @@ const REPLY_MS: u64 = 500;
 
 /// (pid, report id, interface (-1 = any), name, key, cable, byte of the level). A numbered report
 /// needs the col02 collection.
-const MODELS: [(u16, u8, i32, &str, &str, bool, usize); 7] = [
+const MODELS: [(u16, u8, i32, &str, &str, bool, usize); 8] = [
     (0x1A83, 0, 1, "ROG Azoth", "azoth", true, 6),
     (0x1A85, 2, 2, "ROG Azoth", "azoth", false, 6),
     (0x1A85, 0, 1, "ROG Azoth", "azoth", false, 6),
@@ -30,6 +30,9 @@ const MODELS: [(u16, u8, i32, &str, &str, bool, usize); 7] = [
     (0x193C, 0, 1, "ROG Falchion", "falchion", false, 11),
     (0x193E, 0, 1, "ROG Falchion", "falchion", false, 11),
     (0x1B04, 0, -1, "ROG Falchion RX", "falchion-rx", false, 11),
+    // Claymore II on its 2.4 GHz dongle: the same request answered on the FF00 collection of interface 1,
+    // level byte 6 (45 %, checked by the reporter of #1175 against the keyboard; not tried here).
+    (0x196B, 0, 1, "ROG Claymore II", "claymore2", false, 6),
 ];
 
 /// A reply with the report id at index 0: Some(Some((level, charging))), Some(None) = asleep.
