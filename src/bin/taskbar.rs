@@ -72,6 +72,8 @@ const WM_FOREGROUND: u32 = WM_APP + 20;
 const WM_HISTORY_SAVED: u32 = WM_APP + 9;
 /// A background DPI write (switch a stage, or change its value) finished.
 const WM_DPI_DONE: u32 = WM_APP + 33;
+/// A background listener received the first reading or a level/charging change.
+const WM_RAPOO_PUSH: u32 = WM_APP + 35;
 // Not exported by the windows crate's WindowsAndMessaging module.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_POLL: usize = 1;
@@ -6853,7 +6855,8 @@ impl App {
             (s.asleep
                 || s.awaiting_report
                 || matches!(s.kind, DeviceKind::Headset | DeviceKind::Earbuds)
-                || batteryhub::drivers::mchose_modern::is_receiver(hw.0, hw.1))
+                || batteryhub::drivers::mchose_modern::is_receiver(hw.0, hw.1)
+                || batteryhub::drivers::rapoo::is_live_listener(hw.0, hw.1))
                 .then_some(hw)
         }));
         ids
@@ -6975,9 +6978,34 @@ impl App {
         }
     }
 
+    fn on_live_push(&mut self, status: DeviceStatus) {
+        let mut fresh = vec![status];
+        apply_legacy_receiver_keys(&mut fresh);
+        self.canonicalize(&mut fresh);
+        self.keep_other_connections(&mut fresh);
+        self.merge(fresh);
+    }
+
     /// Adds / updates the devices of a read; devices reporting "off" are removed and their
     /// receiver is remembered for quick checks.
     fn merge(&mut self, mut fresh: Vec<DeviceStatus>) {
+        for s in &mut fresh {
+            if s.connected && s.percent < 0 && s.hw.is_some_and(|(v, p)| batteryhub::drivers::rapoo::is_live_listener(v, p)) {
+                if let Some(prev) = self.devices.get(&s.key).map(|t| &t.status).filter(|prev| prev.percent >= 0) {
+                    s.percent = prev.percent;
+                    s.charging = prev.charging;
+                    s.full = prev.full;
+                    s.measured_at = prev.measured_at;
+                    s.awaiting_report = prev.awaiting_report;
+                } else if let Some(pt) = self.history.latest(&s.key) {
+                    s.percent = i32::from(pt.level);
+                    s.charging = pt.charging();
+                    s.full = pt.full();
+                    s.measured_at = Some(pt.t);
+                    s.awaiting_report = true;
+                }
+            }
+        }
         self.doubt_zero(&mut fresh);
         self.remember_devices(&fresh);
         self.record_history(&fresh);
@@ -11071,6 +11099,12 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
                 LRESULT(0)
             }
+            WM_RAPOO_PUSH => {
+                if let Some(status) = batteryhub::drivers::rapoo::cached_mt760() {
+                    with_app(|a| a.on_live_push(status));
+                }
+                LRESULT(0)
+            }
             WM_FOREGROUND => {
                 with_app(|a| {
                     if a.poll_skipped {
@@ -11424,6 +11458,10 @@ fn main() {
             a.names_msg = batteryhub::rename::names_changed_message();
             a.kept = settings::kept(SETTINGS_KEY);
             a.seed_kept();
+            let push_hwnd = main.0 as isize;
+            batteryhub::drivers::rapoo::on_push(move || {
+                let _ = PostMessageW(Some(HWND(push_hwnd as *mut c_void)), WM_RAPOO_PUSH, WPARAM(0), LPARAM(0));
+            });
             // BH_FORCE_FALLBACK (diagnostics): start with notification-area icons. Otherwise the
             // fallback is decided by tick() after FALLBACK_AFTER_TICKS, so a taskbar that is not
             // ready yet at sign-in does not make icons flash up for a second.
@@ -12355,13 +12393,14 @@ mod tests {
             });
         };
         add("a7", DeviceKind::Mouse, Some((0x3837, 0x1018)), false);
+        add("mt760", DeviceKind::Mouse, Some((0x24AE, 0x1870)), false);
         add("other", DeviceKind::Mouse, Some((0x1234, 0x5678)), false);
         add("same-pid-other-vendor", DeviceKind::Mouse, Some((0x1234, 0x1018)), false);
         add("headset", DeviceKind::Headset, Some((0x0951, 0x173F)), false);
         add("sleeping", DeviceKind::Mouse, Some((0x1234, 0x0001)), true);
         add("bluetooth", DeviceKind::Mouse, None, false);
         app.offline_hw.insert((0x1234, 0x0002));
-        let expected: HashSet<_> = [(0x3837, 0x1018), (0x0951, 0x173F), (0x1234, 0x0001), (0x1234, 0x0002)].into();
+        let expected: HashSet<_> = [(0x3837, 0x1018), (0x24AE, 0x1870), (0x0951, 0x173F), (0x1234, 0x0001), (0x1234, 0x0002)].into();
         assert_eq!(app.quick_hardware(), expected);
         // Plugging in and unplugging changes the same receiver's status, not its eligibility.
         app.devices.get_mut("a7").unwrap().status.charging = true;
@@ -12403,6 +12442,28 @@ mod tests {
         assert!(tracked.status.has_live_state());
         assert!(!tracked.keep_after_missed_read(false, false, 0));
         assert!(app.quick_hardware().is_empty());
+    }
+
+    #[test]
+    fn passive_listener_hydrates_from_history_and_updates_on_live_push() {
+        let mut app = App { forgot_at: batteryhub::history::now_secs(), ..Default::default() };
+        let hw = (0x24AE, 0x1870);
+        let key = "rapoo:1870";
+        app.history.record(key, 100, 85, false, false, 960);
+
+        let initial = DeviceStatus { key: key.into(), name: "Rapoo MT760".into(), kind: DeviceKind::Mouse, hw: Some(hw), grace_sec: 1800, percent: -1, ..Default::default() };
+        app.merge(vec![initial.clone()]);
+        let tracked = app.devices.get(key).unwrap();
+        assert_eq!((tracked.status.percent, tracked.status.awaiting_report, tracked.status.measured_at), (85, true, Some(100)));
+
+        let live = DeviceStatus { percent: 84, measured_at: Some(120), ..initial.clone() };
+        app.on_live_push(live);
+        let tracked = app.devices.get(key).unwrap();
+        assert_eq!((tracked.status.percent, tracked.status.awaiting_report, tracked.status.measured_at), (84, false, Some(120)));
+
+        app.merge(vec![initial]);
+        let tracked = app.devices.get(key).unwrap();
+        assert_eq!((tracked.status.percent, tracked.status.awaiting_report, tracked.status.measured_at), (84, false, Some(120)));
     }
 
     #[test]

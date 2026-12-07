@@ -9,6 +9,10 @@
 //!   charging `.. 06 02 5F` while the level rose to 96 %, and `.. 06 01 62` again after unplugging
 //!   at 98 %). Bit 1 is read as the charging flag, like the VT7's report below. The VT9 Air's
 //!   1200 sends the same frame; its charge byte is assumed to mean the same (not checked there).
+//!   The MT760's 2.4 GHz receiver (PID 1870) pushes the same 7-byte `BB B0 ..` frame every
+//!   ~3 s on FF00:0002 while the mouse is actively moved/used, and nothing while idle on the desk
+//!   (captured live on an MT760 at 85 % on battery: `BB B0 01 40 06 01 55`). A background read-only
+//!   listener keeps FF00:0002 open while the receiver is present so reports are never dropped.
 //! * VT3 Max Gen2 on its 2.4 GHz receiver (PID 1417, issue #424). The same collection is 19 bytes
 //!   and pushes report `07` every 6-10 s while idle, faster while active:
 //!   `07 20 00 20 03 20 03 00 4C 00 03 01 01 17 46 00 00 01 B8` was captured at 76 %. Byte 8 is
@@ -45,6 +49,9 @@
 //! The push-only collections are only read, for a few seconds per poll. The shared report 07
 //! receiver path keeps the last reading and retries after a quiet poll: it can miss a report
 //! from a mouse that is still on. A poll that hears nothing does not claim the device.
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::drivers::sdi::container_of_interface;
 use crate::hid::{HidColl, HidDev};
@@ -64,6 +71,11 @@ const LISTENED: [(u16, &str); 7] =
     (0x1601, "Rapoo VT9 Pro 4K"),
     // The keyboard + mouse combo receiver: its owner captured the same frame (#1048).
     (0x1235, "Rapoo mouse")];
+
+const MT760: u16 = 0x1870;
+const MT760_READ_MS: u32 = 2000;
+const MT760_MAX_FAILS: u32 = 10;
+const MT760_STALE: Duration = Duration::from_secs(900);
 
 const HEADER: [u8; 2] = [0xBB, 0xB0];
 const REPORT_LEN: usize = 7;
@@ -318,11 +330,163 @@ fn poll_vt3se(ctx: &mut PollContext, quick: bool) {
     );
 }
 
+pub fn is_live_listener(vid: u16, pid: u16) -> bool {
+    (vid, pid) == (VID, MT760)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Mt760State {
+    level: Option<i32>,
+    measured_at: Option<u64>,
+    charging: bool,
+}
+
+struct Mt760Slot {
+    state: Mt760State,
+    path: Option<String>,
+    generation: u32,
+    seen: Option<Instant>,
+}
+
+static MT760_SLOT: (Mutex<Mt760Slot>, Condvar) =
+    (Mutex::new(Mt760Slot { state: Mt760State { level: None, measured_at: None, charging: false }, path: None, generation: 0, seen: None }), Condvar::new());
+static MT760_PUSH: Mutex<Option<Box<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+
+/// Registers a wakeup called whenever the MT760 listener sees its first reading or a change.
+pub fn on_push(f: impl Fn() + Send + Sync + 'static) {
+    *MT760_PUSH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+}
+
+fn has_push_notify() -> bool {
+    MT760_PUSH.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
+fn remember_mt760(state: &mut Mt760State, r: &[u8], at: u64) -> (bool, bool) {
+    let Some((percent, charging)) = decode(r) else {
+        return (false, false);
+    };
+    let changed = state.level != Some(percent) || state.charging != charging;
+    (state.level, state.charging, state.measured_at) = (Some(percent), charging, Some(at));
+    (true, changed)
+}
+
+fn wanted_mt760(generation: u32) -> bool {
+    let g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+    g.generation == generation && g.path.is_some() && g.seen.is_some_and(|t| t.elapsed() < MT760_STALE)
+}
+
+fn listen_mt760(generation: u32, c: HidColl) {
+    if let Some(d) = HidDev::open_read_only(&c) {
+        let mut fails = 0;
+        while fails < MT760_MAX_FAILS && wanted_mt760(generation) {
+            let started = Instant::now();
+            match d.read(MT760_READ_MS) {
+                Some(r) => {
+                    fails = 0;
+                    let (updated, changed) = {
+                        let mut g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+                        remember_mt760(&mut g.state, &r, crate::history::now_secs())
+                    };
+                    if updated {
+                        MT760_SLOT.1.notify_all();
+                    }
+                    if changed && let Some(f) = MT760_PUSH.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                        f();
+                    }
+                }
+                None if started.elapsed() < Duration::from_millis(u64::from(MT760_READ_MS) / 2) => {
+                    fails += 1;
+                    sleep_ms(500);
+                }
+                None => fails = 0,
+            }
+        }
+    }
+    let mut g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+    if g.generation == generation {
+        g.path = None;
+    }
+}
+
+fn ensure_mt760_listener(c: &HidColl) {
+    let generation = {
+        let mut g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+        g.seen = Some(Instant::now());
+        if g.path.as_deref() == Some(c.path.as_str()) {
+            return;
+        }
+        g.generation = g.generation.wrapping_add(1);
+        g.path = Some(c.path.clone());
+        g.generation
+    };
+    let c = c.clone();
+    let started = std::thread::Builder::new().name("rapoo mt760 listener".into()).stack_size(64 * 1024).spawn(move || listen_mt760(generation, c)).is_ok();
+    if !started {
+        let mut g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+        if g.generation == generation {
+            g.path = None;
+        }
+    }
+}
+
+fn stop_mt760(forget: bool) {
+    let mut g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+    g.path = None;
+    if forget {
+        g.state = Mt760State::default();
+    }
+}
+
+fn mt760_device_status(state: Mt760State) -> DeviceStatus {
+    DeviceStatus {
+        key: "rapoo:1870".into(),
+        name: "Rapoo MT760".into(),
+        kind: DeviceKind::Mouse,
+        via: "2.4 GHz receiver".into(),
+        hw: Some((VID, MT760)),
+        grace_sec: 1800,
+        percent: state.level.unwrap_or(-1),
+        measured_at: state.measured_at,
+        charging: state.charging,
+        ..Default::default()
+    }
+}
+
+/// Latest live reading kept by the MT760 background listener, if the receiver is active.
+pub fn cached_mt760() -> Option<DeviceStatus> {
+    let g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+    (g.path.is_some() && g.state.level.is_some()).then(|| mt760_device_status(g.state))
+}
+
+fn poll_mt760(ctx: &mut PollContext, quick: bool) {
+    if ctx.is_claimed(VID, MT760) || crate::device::is_ignored(VID, MT760) {
+        stop_mt760(false);
+        return;
+    }
+    let Some(c) = ctx.find(VID, MT760, |c| c.page() == 0xFF00 && c.usage() == 0x0002 && c.in_len() as usize == REPORT_LEN).into_iter().next() else {
+        if !quick {
+            stop_mt760(true);
+        }
+        return;
+    };
+    ensure_mt760_listener(&c);
+    let wait = !quick && !has_push_notify();
+    let state = {
+        let mut g = MT760_SLOT.0.lock().unwrap_or_else(|e| e.into_inner());
+        if g.state.level.is_none() && wait {
+            (g, _) = MT760_SLOT.1.wait_timeout_while(g, Duration::from_millis(LISTEN_MS), |s| s.state.level.is_none()).unwrap_or_else(|e| e.into_inner());
+        }
+        g.state
+    };
+    ctx.add(mt760_device_status(state), VID, MT760);
+}
+
 /// Full poll: wait long enough for the VT3's idle heartbeat.
 pub fn poll(ctx: &mut PollContext) {
     poll_all(ctx, false);
     poll_all_pushed(ctx, false);
     poll_vt3se(ctx, false);
+    poll_mt760(ctx, false);
 }
 
 /// Quick poll (offline / asleep devices): only a short listen, so the 10 s timer is not blocked.
@@ -330,6 +494,7 @@ pub fn poll_quick(ctx: &mut PollContext) {
     poll_all(ctx, true);
     poll_all_pushed(ctx, true);
     poll_vt3se(ctx, true);
+    poll_mt760(ctx, true);
 }
 
 #[cfg(test)]
@@ -362,6 +527,23 @@ mod tests {
         // The VT9 Air shares the frame; its charge byte is assumed to mean the same.
         // VT9 Pro 4K (24AE:1601, #11): the maker's software showed 85 % for this frame.
         assert_eq!(decode(&[0xBB, 0xB0, 0x43, 0x20, 0x03, 0x01, 0x55]), Some((85, false)));
+        // MT760 (24AE:1870): captured live on hardware at 85 % on battery.
+        assert_eq!(decode(&[0xBB, 0xB0, 0x01, 0x40, 0x06, 0x01, 0x55]), Some((85, false)));
+    }
+
+    #[test]
+    fn mt760_listener_state() {
+        assert!(is_live_listener(0x24AE, 0x1870));
+        assert!(!is_live_listener(0x24AE, 0x185A));
+        let mut s = Mt760State::default();
+        assert_eq!(remember_mt760(&mut s, &[0x07, 0x20, 0, 0, 0, 0, 0], 10), (false, false));
+        assert_eq!(s, Mt760State::default());
+        assert_eq!(remember_mt760(&mut s, &[0xBB, 0xB0, 0x01, 0x40, 0x06, 0x01, 0x55], 11), (true, true));
+        assert_eq!(s, Mt760State { level: Some(85), measured_at: Some(11), charging: false });
+        assert_eq!(remember_mt760(&mut s, &[0xBB, 0xB0, 0x01, 0x40, 0x06, 0x01, 0x55], 12), (true, false));
+        assert_eq!(s, Mt760State { level: Some(85), measured_at: Some(12), charging: false });
+        assert_eq!(remember_mt760(&mut s, &[0xBB, 0xB0, 0x01, 0x40, 0x06, 0x02, 0x56], 13), (true, true));
+        assert_eq!(s, Mt760State { level: Some(86), measured_at: Some(13), charging: true });
     }
 
     #[test]
