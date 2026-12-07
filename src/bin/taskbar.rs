@@ -2977,7 +2977,9 @@ impl App {
                     let icon_h = mask(&DeviceKind::Mouse.glyph().to_string(), icons, light).h.max(8);
                     icon_h + 1 + mask("88%", text, light).h
                 });
-                let mut piece = Piece::new(Some(i), speed_mask(&d.level_text, font, light, height), fg, alpha, 0);
+                // The arrows and the speed text share the icon colour, so "Icon colour" applies
+                // to both of them at once.
+                let mut piece = Piece::new(Some(i), speed_mask(&d.level_text, font, light, height), own, alpha, 0);
                 piece.whole = true;
                 pieces.push(piece);
                 continue;
