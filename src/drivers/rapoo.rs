@@ -111,7 +111,7 @@ pub fn decode_status(r: &[u8]) -> Option<(i32, bool)> {
 /// Hub's VT_nrf54L decoder reads it, documented by the original C++ BatteryHub (GPL-3.0,
 /// src/drivers/rapoo_protocol.h; #668, #851): low nibble of byte 1 = link (0..2), byte 7 = 1 on
 /// battery or 2 charging, byte 8 = level. Only listened to.
-const NORDIC: [(u16, u16, &str); 20] = [
+const NORDIC: [(u16, u16, &str); 21] = [
     (0x1412, 0x4612, "Rapoo VT3"),
     (0x1416, 0x4616, "Rapoo VT7 Max"),
     (0x1410, 0x4610, "Rapoo VT0"),
@@ -138,6 +138,8 @@ const NORDIC: [(u16, u16, &str); 20] = [
     // The VT9 Pro V2 receiver (#1174): the same 19-byte FF00:0002 collection beside FF00:000E..0012 as the 14A5;
     // no cable id known, not tried on hardware.
     (0x14A9, 0x0000, "Rapoo VT9 Pro V2"),
+    // The VT0 Air MAX receiver (Discord device request): the same 19-byte FF00:0002 collection; not tried on hardware.
+    (0x14A1, 0x0000, "Rapoo VT0 Air MAX"),
 ];
 
 /// `(percent, charging)` from a VT_nrf54L status report.
