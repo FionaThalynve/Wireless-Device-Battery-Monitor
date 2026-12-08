@@ -5116,10 +5116,20 @@ impl App {
             let _ = GetWindowRect(tray, &mut tr);
             let _ = GetWindowRect(self.taskbar, &mut bar);
             // At sign-in Explorer may not have laid the notification area out yet: a 0x0 rectangle
-            // at x = 0 put the strip off screen (#1107). Wait for the next tick.
+            // at x = 0 put the strip off screen (#1107). Wait for the answer of UI Automation; a
+            // notification area that stays 0x0 all session (#1155) is placed where it says the
+            // tray items start, else 130 px from the right end like the copies.
             if tr.right <= tr.left || tr.bottom <= tr.top {
-                self.forget_room(self.taskbar);
-                return;
+                let left = match batteryhub::tray_probe::tray_left(self.taskbar, bar, self.main, WM_TRAY_PROBED) {
+                    batteryhub::tray_probe::TrayEdge::Known(x) => x,
+                    batteryhub::tray_probe::TrayEdge::Pending => {
+                        self.forget_room(self.taskbar);
+                        return;
+                    }
+                    batteryhub::tray_probe::TrayEdge::Unknown => (if self.vertical { bar.bottom } else { bar.right }) - (130.0 * self.scale()) as i32,
+                };
+                // Known / estimated edge: x on a horizontal taskbar, y on a vertical one.
+                tr = if self.vertical { RECT { top: left, ..bar } } else { RECT { left, ..bar } };
             }
             if self.vertical {
                 // Above the notification area, centred across the taskbar's width.

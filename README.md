@@ -799,6 +799,9 @@ BatteryHub is not made by one person alone. Thank you to everyone who helped!
 - **[@stefan1575](https://github.com/stefan1575)**: VXE MAD R (#865).
 - **[@MonsterXia](https://github.com/MonsterXia)**: smooth edges on the hover card (#1164).
 - **[@tanoqirue](https://github.com/tanoqirue)**: DAREU A950GM over 2.4 GHz (#1158).
+- **[@Randsome-Arisa](https://github.com/Randsome-Arisa)**: Rapoo MT760 on its receiver (#1196).
+- **[@another-le](https://github.com/another-le)**: DELL MS420DS level scaling (#1189).
+- **[@Planetes1mal](https://github.com/Planetes1mal)**: EWEADN S9Ultra V2 over USB (#1187).
 - **[@GooDAnDReaDY](https://github.com/GooDAnDReaDY)**: Sony WH-1000XM5 query (#868), network traffic totals and the speed test shortcut (#1119), video memory on the GPU card (#1153).
 - **[@MoDGo3](https://github.com/MoDGo3)**: Mars68 PRO charging on its cable (#887).
 - **[@zhixia11](https://github.com/zhixia11)**: Rapoo VT9 PRO charging (#897), the network speed widget (#1099, #1125).
