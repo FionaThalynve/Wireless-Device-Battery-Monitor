@@ -494,3 +494,4 @@ Driver default = ドライバーの既定値
 Card background... = カードの背景...
 Use the plain card background = 通常のカード背景を使う
 Card colour over the picture = 画像に重ねるカードの色
+Should BatteryHub install new versions by itself?\n\nWhen it starts and finds a new version, it downloads it from GitHub, checks its SHA-256 checksum and installs it in the background, without asking. Your settings and autostart are kept.\n\nYou can change this any time in the widget menu (Settings). = BatteryHub が新しいバージョンを自動でインストールしてよいですか？\n\n起動時に新しいバージョンが見つかると、GitHub からダウンロードし、SHA-256 チェックサムを確認して、確認なしでバックグラウンドでインストールします。設定と自動起動は保持されます。\n\nこの設定はウィジェットのメニュー（設定）からいつでも変更できます。

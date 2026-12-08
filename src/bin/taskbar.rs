@@ -8698,6 +8698,27 @@ fn free_notice() {
     }
 }
 
+/// Once after a new installation, after the notice that BatteryHub is free: whether new versions
+/// install themselves. Yes turns on the automatic check and the silent install (the same two
+/// options as in the widget menu).
+fn silent_update_question() {
+    let text = tr(SILENT_UPDATE_QUESTION);
+    let yes = unsafe {
+        MessageBoxW(
+            None,
+            &windows::core::HSTRING::from(text),
+            &windows::core::HSTRING::from(tr("Install updates silently")),
+            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST,
+        )
+    } == IDYES;
+    if yes {
+        save_dword("AutoCheckUpdates", 1);
+        save_dword("SilentUpdates", 1);
+    }
+}
+
+const SILENT_UPDATE_QUESTION: &str = n_("Should BatteryHub install new versions by itself?\n\nWhen it starts and finds a new version, it downloads it from GitHub, checks its SHA-256 checksum and installs it in the background, without asking. Your settings and autostart are kept.\n\nYou can change this any time in the widget menu (Settings).");
+
 const FREE_NOTICE: &str = n_("BatteryHub is free and will always stay free.\n\nNobody should ever pay for it. If you paid someone for BatteryHub, you were scammed: ask them for a refund.\n\nThe only official place to get it is the GitHub page: github.com/ferloom/Wireless-Device-Battery-Monitor\n\nMade with love by ferloom.");
 
 /// The label and seconds until it changes. The units match the dashboard's relative times.
@@ -11640,7 +11661,10 @@ fn main() {
         // were found selling it). Its own thread, so the strip keeps working while it is open.
         if batteryhub::util::reg_get_string(SETTINGS_KEY, "FreeNotice").is_some() {
             batteryhub::util::reg_delete_value(SETTINGS_KEY, "FreeNotice");
-            std::thread::spawn(free_notice);
+            std::thread::spawn(|| {
+                free_notice();
+                silent_update_question();
+            });
         }
         // Started by the setup after an update: say so once.
         if let Some(old) = batteryhub::util::reg_get_string(SETTINGS_KEY, "UpdatedFrom") {
