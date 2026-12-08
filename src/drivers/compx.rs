@@ -29,6 +29,7 @@ use crate::util::Deadline;
 const LEN: usize = 17;
 const REPORT: u8 = 0x08;
 const A950GM_RECEIVER: (u16, u16) = (0x260D, 0x1175);
+const EWEADN_S9_CABLE: (u16, u16) = (0x3554, 0xF515);
 const CMD_DEVICE_INFO: u8 = 0x01;
 pub const CMD_STATUS: u8 = 0x03;
 pub const CMD_POWER: u8 = 0x04;
@@ -49,7 +50,7 @@ const fn p(vid: u16, pid: u16, name: &'static str, group: &'static str, cable: b
     Product { vid, pid, name, group, cable }
 }
 
-const PRODUCTS: [Product; 100] = [
+const PRODUCTS: [Product; 101] = [
     p(0x3554, 0xF5BC, "Dark Project ME5 Pro", "darkproject-me5", false),
     // Redragon M916 family (K1NG), also Machenike's L7 Air 4K: receiver and cable, the same 08 04
     // read tested on an M916-ULT by MouseBatteryIndicator
@@ -107,6 +108,7 @@ const PRODUCTS: [Product; 100] = [
     // Scyrox "Turbo 8k" dongle, also under Attack Shark, KSN and EWEADN 8K mice (#223, #526, #546,
     // #598, #662); read on a Scyrox V8S in OpenMouse mouse-protocol (AGPL-3.0, docs/scyrox-v8s-testing.md).
     p(0x3554, 0xF517, "Wireless mouse", "f517", false),
+    p(EWEADN_S9_CABLE.0, EWEADN_S9_CABLE.1, "EWEADN S9Ultra V2", "eweadn-s9ultra-v2-usb", true),
     // The VXE R1 SE+ receiver (#415, #597, #640, #765), verified in OpenMouse mouse-protocol
     // (src/drivers/atk).
     p(0x3554, 0xF58E, "VXE R1 SE+", "r1se", false),
@@ -340,7 +342,7 @@ fn add_or_merge(ctx: &mut PollContext, mut s: DeviceStatus, prod: &Product, vid:
 }
 
 fn battery_collection(vid: u16, c: &HidColl) -> bool {
-    if vid == 0x3710 || matches!((vid, c.pid), (0x3554, 0xF5BC) | A950GM_RECEIVER) {
+    if vid == 0x3710 || matches!((vid, c.pid), (0x3554, 0xF5BC) | A950GM_RECEIVER | EWEADN_S9_CABLE) {
         c.page() == 0xFF02 && c.usage() == 0x0002 && c.iface == 1 && c.in_len() as usize == LEN && c.out_len() as usize == LEN
     } else if vid == 0x3554 && c.pid == 0xFB40 {
         c.page() == 0xFF02 && c.usage() == 0x0002 && c.in_len() as usize == LEN && c.out_len() as usize == LEN
@@ -349,13 +351,18 @@ fn battery_collection(vid: u16, c: &HidColl) -> bool {
     }
 }
 
+fn product_collection(prod: &Product, c: &HidColl, product_string: impl FnOnce(&HidColl) -> String) -> bool {
+    battery_collection(prod.vid, c)
+        && ((prod.vid, prod.pid) != EWEADN_S9_CABLE || product_string(c).trim().eq_ignore_ascii_case(prod.name))
+}
+
 pub fn poll(ctx: &mut PollContext) {
     for prod in &PRODUCTS {
         let (vid, pid) = (prod.vid, prod.pid);
         if ctx.is_claimed(vid, pid) {
             continue;
         }
-        let mut colls = ctx.find(vid, pid, |c| battery_collection(vid, c));
+        let mut colls = ctx.find(vid, pid, |c| product_collection(prod, c, crate::hid::product_string));
         if colls.is_empty() {
             continue;
         }
@@ -385,9 +392,9 @@ pub fn poll(ctx: &mut PollContext) {
             continue;
         };
         let logical_key = key(prod);
-        // Pulsar's reply byte 7 is authoritative for both USB and radio. Other cable drivers may
+        // Pulsar and the S9Ultra V2 report USB power in byte 7. Other cable drivers may
         // omit that bit, so preserve their established cable-means-powered behavior.
-        let charging = if vid == 0x3710 { power } else { power || prod.cable };
+        let charging = power || (prod.cable && vid != 0x3710 && (vid, pid) != EWEADN_S9_CABLE);
         let level = if level_rises_on_charge(prod) {
             let mut g = ON_BATTERY.lock().unwrap_or_else(|e| e.into_inner());
             let m = g.get_or_insert_with(HashMap::new);
@@ -540,6 +547,31 @@ mod tests {
         assert!(PRODUCTS.iter().any(|p| p.pid == 0xF510 && !p.cable));
         assert!(PRODUCTS.iter().any(|p| p.vid == 0x3710 && p.pid == 0x5406 && p.name == "Pulsar TenZ"));
         assert!(PRODUCTS.iter().any(|p| p.vid == 0x3710 && p.pid == 0x3415 && p.cable));
+    }
+
+    #[test]
+    fn eweadn_s9_cable_uses_its_verified_channel_and_own_key() {
+        let cable = PRODUCTS.iter().find(|p| (p.vid, p.pid) == EWEADN_S9_CABLE).unwrap();
+        let receiver = PRODUCTS.iter().find(|p| p.vid == cable.vid && p.pid == 0xF517).unwrap();
+        let coll = HidColl {
+            vid: cable.vid,
+            pid: cable.pid,
+            iface: 1,
+            usage_page: 0xFF02,
+            usage_id: 0x0002,
+            input_len: 17,
+            output_len: 17,
+            ..Default::default()
+        };
+        assert!(product_collection(cable, &coll, |_| "EWEADN S9Ultra V2".into()));
+        assert!(!product_collection(cable, &coll, |_| "EWEADN Z7".into()));
+        assert!(!product_collection(cable, &HidColl { iface: 2, ..coll }, |_| panic!("wrong interface")));
+        assert_eq!(key(receiver), "compx:f517");
+        assert_ne!(key(cable), key(receiver));
+
+        let frame = [0x08, 0x04, 0, 0, 0, 0x02, 0x64, 0x01, 0x10, 0x59, 0, 0, 0, 0, 0, 0, 0x79];
+        let (percent, charging, millivolts) = parse_power(&frame).unwrap();
+        assert_eq!((percent, charging, millivolts), (100, true, 4185));
     }
 
     #[test]
