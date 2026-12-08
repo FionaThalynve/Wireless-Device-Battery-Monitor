@@ -548,6 +548,17 @@ impl DeviceProfile {
         next == current || next.save(settings_key, self)
     }
 
+    /// Ticking a profile saves the device's settings for it; ticking it again, while it still
+    /// holds exactly those settings, takes the saved profile away (the kind follows the shared
+    /// defaults again, and the shared defaults fall back to the built-in ones).
+    pub fn toggle_saved(self, settings_key: &str, defaults: NewDeviceDefaults) -> bool {
+        if self.stored(settings_key) == Some(defaults) {
+            util::reg_delete_value(settings_key, self.registry_value())
+        } else {
+            defaults.save(settings_key, self)
+        }
+    }
+
     pub fn use_default(self, settings_key: &str) -> bool {
         self != Self::Default
             && (util::reg_get_string(settings_key, self.registry_value()).is_none()
@@ -1961,6 +1972,12 @@ mod tests {
         assert!(mouse.set_notifications(&sk, prefs));
         assert_eq!(mouse.current(&sk), NewDeviceDefaults { notify: false, notify_threshold: 37, ..edited });
         assert!(mouse.edit(&sk, ProfileAction::FollowDefault));
+        assert_eq!(mouse.current(&sk), shared);
+        // Saving the same settings again removes them: the checkmark can be taken off.
+        assert!(mouse.toggle_saved(&sk, edited));
+        assert_eq!(mouse.stored(&sk), Some(edited));
+        assert!(mouse.toggle_saved(&sk, edited));
+        assert_eq!(mouse.stored(&sk), None);
         assert_eq!(mouse.current(&sk), shared);
         assert_eq!(decode_profile_menu_id(PROFILE_MENU_BASE + STRIDE + ITEM_GLOW), Some((mouse, ProfileAction::ToggleGlow)));
         assert_eq!(decode_profile_menu_id(PROFILE_MENU_BASE), None);

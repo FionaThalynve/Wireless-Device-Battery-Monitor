@@ -10191,7 +10191,7 @@ fn device_action(
         }
         DeviceAction::SaveProfile(profile) => {
             if let (Some(owner), Some(defaults)) = (with_app(|a| a.main), defaults)
-                && !defaults.save(SETTINGS_KEY, profile)
+                && !profile.toggle_saved(SETTINGS_KEY, defaults)
             {
                 show_profile_write_error(owner);
             }
