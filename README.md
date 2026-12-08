@@ -1,6 +1,6 @@
 <p align="center"><img src="res/batteryhub.png" width="112" alt="BatteryHub icon"></p>
 
-<h1 align="center">BatteryHub v2.8</h1>
+<h1 align="center">BatteryHub v2.9</h1>
 
 <p align="center">
 <b>An ultra-lightweight Rust implementation of BatteryHub for Windows.</b><br>
@@ -53,7 +53,7 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 
 ## Download
 
-Get **`BatteryHub-Taskbar-Setup-v2.8.exe`** from the [**latest release**](../../releases/latest), run it and click **Install**.
+Get **`BatteryHub-Taskbar-Setup-v2.9.exe`** from the [**latest release**](../../releases/latest), run it and click **Install**.
 
 - No administrator rights needed (per-user install).
 - Already installed? Use *Check for updates...* in the right-click menu, or run the new setup and click **Update**.
@@ -148,7 +148,7 @@ Left click does nothing (on purpose: the strip stays out of the way). **Right cl
 
 | Menu item | What it does |
 |---|---|
-| *Device name (level, state; earbuds: L: / R:)* ▸ | *Dashboard...*, *Battery history*, *Statistics* (the dashboard on that tab), *Rename device...*, *Red warning at or below* 50 / 40 / 30 / 20 / **15** / 10 / 5%, *Battery alerts...* (notifications on at 5% by default, vibration off by default), *Red icon at the warning level* (off by default; earbuds: each bud on its own), *Icon colour* (the taskbar's, the brand's, e.g. Razer green or Logitech blue, six ready-made colours or your own), *Custom icon...* and *Use the built-in icon* (the reset entry is always listed and clickable once your icon is set; it is also a button in the dashboard; an ICO / PNG / BMP / GIF / JPEG file is scaled to the strip, card and dashboard, or to the centre of the ring; the built-in icon is used again if the file cannot be read), *Join with another connection* ▸ (two connections of one physical device become one; their readings, history, settings and the 7-day chart are combined under the chosen connection; a connection that is off right now can be chosen too, e.g. a receiver while the device is on Bluetooth, #818; *Separate the connections again* undoes it, but deletes their battery history; #644), and *Show on the taskbar* (**on** by default; turned off, the device leaves the strip, its tooltip and the hover card but stays in this menu, still read, with its history and battery alerts), *On hover* ▸ (*Card with details*, the default; *Only the name and level (tooltip)*, the short tooltip of the first versions, e.g. "Mouse: 80% (charging)"; or *Nothing* (only the highlight); plus *Battery chart on the card* and *Time left on the card*, both **on** by default), *Card on click* (separate from *On hover*: pin the card with a left click, #439; no hover highlight while it is pinned), *Battery only (no history, statistics or forecast)* (off by default; turning it on asks first, deletes the device's history and statistics, and from then on nothing is recorded or worked out for it, only its level is shown), *Glowing icon* (off by default: a soft glow around its icon, in the icon's colour), *Move left* / *Move right* (its place on the strip; dragging it there works too) and *Reset measurements...* (asks first, then deletes the device's history and statistics) |
+| *Device name (level, state; earbuds: L: / R:)* ▸ | *Dashboard...*, *Battery history*, *Statistics* (the dashboard on that tab), *Rename device...*, *Red warning at or below* 50 / 40 / 30 / 20 / **15** / 10 / 5%, *Battery alerts...* (notifications on at 5% by default, vibration off by default), *Red icon at the warning level* (off by default; earbuds: each bud on its own), *Icon colour* (the taskbar's, the brand's, e.g. Razer green or Logitech blue, six ready-made colours or your own), *Custom icon...* and *Use the built-in icon*, *Card background...* (a picture of your own behind this device's hover card, covered by the card colour at 30 / 45 / **60** / 75 % so the text stays readable; *Use the plain card background* brings the plain card back; *Card colour over the picture* sets the strength) (the reset entry is always listed and clickable once your icon is set; it is also a button in the dashboard; an ICO / PNG / BMP / GIF / JPEG file is scaled to the strip, card and dashboard, or to the centre of the ring; the built-in icon is used again if the file cannot be read), *Join with another connection* ▸ (two connections of one physical device become one; their readings, history, settings and the 7-day chart are combined under the chosen connection; a connection that is off right now can be chosen too, e.g. a receiver while the device is on Bluetooth, #818; *Separate the connections again* undoes it, but deletes their battery history; #644), and *Show on the taskbar* (**on** by default; turned off, the device leaves the strip, its tooltip and the hover card but stays in this menu, still read, with its history and battery alerts), *On hover* ▸ (*Card with details*, the default; *Only the name and level (tooltip)*, the short tooltip of the first versions, e.g. "Mouse: 80% (charging)"; or *Nothing* (only the highlight); plus *Battery chart on the card* and *Time left on the card*, both **on** by default), *Card on click* (separate from *On hover*: pin the card with a left click, #439; no hover highlight while it is pinned), *Battery only (no history, statistics or forecast)* (off by default; turning it on asks first, deletes the device's history and statistics, and from then on nothing is recorded or worked out for it, only its level is shown), *Glowing icon* (off by default: a soft glow around its icon, in the icon's colour), *Move left* / *Move right* (its place on the strip; dragging it there works too) and *Reset measurements...* (asks first, then deletes the device's history and statistics) |
 | *Refresh devices* | Full rescan; devices that are gone disappear |
 | *Refresh battery levels* | Reads the levels again |
 | *Widget* ▸ *Show the icon when no device is connected* | **On** by default: with no device the strip shows a grey battery, so there is always something to right-click. Turned off, the strip stays empty then and BatteryHub's own icon appears in the notification area instead (right-click it for this menu) |
@@ -797,14 +797,14 @@ BatteryHub is not made by one person alone. Thank you to everyone who helped!
 - **[@Galako](https://github.com/Galako)**: sitting left of the weather button (#866) and *Colour by level* (#867).
 - **[@TrolekGaming](https://github.com/TrolekGaming)**: Dark Project ALU87A Onionite and Novus SE, GSky protocol (#860).
 - **[@stefan1575](https://github.com/stefan1575)**: VXE MAD R (#865).
-- **[@MonsterXia](https://github.com/MonsterXia)**: smooth edges on the hover card (#1164).
+- **[@MonsterXia](https://github.com/MonsterXia)**: smooth edges on the hover card (#1164), the updater falling back when GitHub's API is rate limited (#1181).
 - **[@tanoqirue](https://github.com/tanoqirue)**: DAREU A950GM over 2.4 GHz (#1158).
 - **[@Randsome-Arisa](https://github.com/Randsome-Arisa)**: Rapoo MT760 on its receiver (#1196).
 - **[@another-le](https://github.com/another-le)**: DELL MS420DS level scaling (#1189).
 - **[@Planetes1mal](https://github.com/Planetes1mal)**: EWEADN S9Ultra V2 over USB (#1187).
 - **[@GooDAnDReaDY](https://github.com/GooDAnDReaDY)**: Sony WH-1000XM5 query (#868), network traffic totals and the speed test shortcut (#1119), video memory on the GPU card (#1153).
 - **[@MoDGo3](https://github.com/MoDGo3)**: Mars68 PRO charging on its cable (#887).
-- **[@zhixia11](https://github.com/zhixia11)**: Rapoo VT9 PRO charging (#897), the network speed widget (#1099, #1125).
+- **[@zhixia11](https://github.com/zhixia11)**: Rapoo VT9 PRO charging (#897), the network speed widget (#1099, #1125), the network speed colour following the icon colour (#1184).
 - **[@ncbachh](https://github.com/ncbachh)**: widgets that move with an auto-hidden taskbar (the idea of #902).
 - **[@yacker05](https://github.com/yacker05)**: Corsair Harpoon RGB Wireless and Slipstream multipoint, tested on hardware (#611).
 - **[@Phamzito](https://github.com/Phamzito)**: Rapoo VT3SE driver (#804).

@@ -1,4 +1,4 @@
-# BatteryHub v2.8 (Rust)
+# BatteryHub v2.9 (Rust)
 
 An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of [krisgfx9/Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). All credit for the original idea, look and device protocols goes to the original project.
 
@@ -6,10 +6,30 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v2.8.exe` | Setup: Install / Update / Uninstall |
+| `BatteryHub-Taskbar-Setup-v2.9.exe` | Setup: Install / Update / Uninstall |
 | `SHA256SUMS.txt` | Checksum |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
+
+## New in v2.9
+
+### Added
+
+- **A picture of your own behind each device's hover card** (*Card background...* in the device's menu). The card colour covers it at 30, 45, 60 or 75 % so the text stays readable; *Use the plain card background* brings the plain card back.
+- **After a new installation BatteryHub asks once** whether new versions should install silently (the automatic check plus *Install updates silently*; both can be changed later in the widget menu).
+- **More devices**, many of them not tried on hardware here. The full list with ids is in the README.
+  - **Mice:** Rapoo MT760 on its receiver ([Randsome-Arisa](https://github.com/Randsome-Arisa), #1196), Rapoo VT9 Pro V2 (#1174), Akko 8K receiver `38EE:0024` (decoded from two captures by its owner), EWEADN S9 Ultra V2 over USB ([Planetes1mal](https://github.com/Planetes1mal), #1187), DELL MS420DS level scaling ([another-le](https://github.com/another-le), #1189).
+  - **Keyboards:** ASUS ROG Claymore II (#1175), Strix Scope NX Wireless Deluxe and Azoth Extreme Edition 20.
+  - **Not confirmed yet:** Rapoo VT0 Air MAX `24AE:14A1`, Scope NX `0B05:19F8` and Azoth Extreme `0B05:1DA2`.
+
+### Fixed
+
+- **The widget's menu opens over a full-screen game.** The taskbar summoned over a game closed again at once and took the menu with it; the menu now belongs to BatteryHub's own window.
+- **The widget could stay missing until Explorer was restarted** when Windows reports an empty notification area all session; it is placed from the tray items now (#1155).
+- **Choosing a single monitor under *Show widget on* does nothing** when two monitors share one adapter: the monitor id is taken from the attached monitor (#1168).
+- **The updater falls back when GitHub's API is rate limited**, by [MonsterXia](https://github.com/MonsterXia) (#1181).
+- **The network speed block follows the icon colour** (arrows and text), by [zhixia11](https://github.com/zhixia11) (#1184, #1157).
+- **A saved profile under *Set as defaults for new devices* can be removed again** by ticking it a second time.
 
 ## New in v2.8
 
