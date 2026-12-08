@@ -8259,13 +8259,33 @@ fn paused_for_game() -> bool {
     pause_in_games() && game_in_front()
 }
 
+/// Windows says a full-screen program is running (also while its taskbar is summoned over it).
+fn full_screen_app_running() -> bool {
+    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// Makes `window` the foreground window even when another program (a game) holds the focus:
+/// attaches to that program's input thread for the call.
+unsafe fn take_foreground(window: HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    unsafe {
+        let front = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let me = GetCurrentThreadId();
+        let attached = front != 0 && front != me && AttachThreadInput(me, front, true).as_bool();
+        let _ = SetForegroundWindow(window);
+        if attached {
+            let _ = AttachThreadInput(me, front, false);
+        }
+    }
+}
+
 /// The window in focus is full screen (exclusive or borderless): Windows says a full-screen program
 /// is running, and the foreground window covers its whole monitor (so not while another window
 /// has the focus, e.g. on a second monitor).
 fn game_in_front() -> bool {
-    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
     unsafe {
-        if !SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN) {
+        if !full_screen_app_running() {
             return false;
         }
         let front = GetForegroundWindow();
@@ -9869,8 +9889,17 @@ unsafe fn show_menu_once(
             // which closed the menu.
             let root = GetAncestor(owner, GA_ROOT);
             let active = if root.0.is_null() { owner } else { root };
-            let _ = SetForegroundWindow(active);
-            if active != main && GetForegroundWindow() != active {
+            // Over a full-screen game the taskbar is only summoned: Explorer hides it again as soon
+            // as the game is active, and the menu went with it (the click only refreshed the card).
+            // Our own window owns the menu then, and takes the focus from the game's thread.
+            let over_game = full_screen_app_running();
+            if over_game {
+                owner = main;
+                take_foreground(main);
+            } else {
+                let _ = SetForegroundWindow(active);
+            }
+            if !over_game && active != main && GetForegroundWindow() != active {
                 // Not allowed to activate the taskbar: our own window then, so the menu stays open
                 // even if the taskbar hides.
                 owner = main;
