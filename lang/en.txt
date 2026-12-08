@@ -492,3 +492,6 @@ Keep last level for = Keep last level for
 Driver default = Driver default
 6 hours = 6 hours
 48 hours = 48 hours
+Card background... = Card background...
+Use the plain card background = Use the plain card background
+Card colour over the picture = Card colour over the picture

@@ -676,6 +676,8 @@ struct App {
     card_cache: Vec<Rc<CardContent>>,
     /// The card's bitmap, kept while the card is open (one allocation, not one per frame).
     card_surface: Option<Surface>,
+    /// The colour of the card being shown: what a picture behind the card is covered with.
+    card_scrim: COLORREF,
     /// Scratch buffers of the card's blur, kept while the card is open.
     blur_scratch: BlurScratch,
     /// Hour picked on the card's chart with the mouse (device key, time): its level and change
@@ -5469,7 +5471,7 @@ impl App {
         );
         let reading = if d.is_system() { self.sensor_seq } else { 0 };
         let temperature = d.temp.map(|celsius| (celsius, self.temperature_unit));
-        batteryhub::util::fnv1a(&format!("{text}|{reading}|{age:?}|{temperature:?}|{}|{}", d.is_charging_estimated(), d.awaiting_report)) as u64
+        batteryhub::util::fnv1a(&format!("{text}|{reading}|{age:?}|{temperature:?}|{}|{}|{}", d.is_charging_estimated(), d.awaiting_report, self.card_scrim.0)) as u64
     }
 
     /// The card's content for `d`: from the cache when nothing changed, else drawn again.
@@ -5483,7 +5485,13 @@ impl App {
             return (c.clone(), next);
         }
         let t0 = Instant::now();
-        let (w, h, px) = self.render_card(d, now, age);
+        let (w, h, mut px) = self.render_card(d, now, age);
+        if let Some(path) = settings::card_bg_file(SETTINGS_KEY, &d.key) {
+            let radius = (8.0 * self.scale()).round() as i32;
+            if !card_background(&path, w, h, radius, self.card_scrim, settings::card_bg_dim(SETTINGS_KEY, &d.key), &mut px) {
+                dbg_log(&format!("card picture not readable: {path}"));
+            }
+        }
         prof::add(&prof::RENDERS, 1);
         prof::add(&prof::RENDER_US, t0.elapsed().as_micros() as u64);
         let c = Rc::new(CardContent {
@@ -6096,6 +6104,7 @@ impl App {
         if self.card.0.is_null() {
             return;
         }
+        self.card_scrim = self.card_colors(self.bar_of(strip)).0;
         let (content, next) = self.card_content(&d);
         let (w, h) = (content.w, content.h);
         unsafe {
@@ -8688,6 +8697,62 @@ fn card_measurement_age(at: u64, now: u64) -> (String, u32) {
     (trf("measured {age}", &[("age", &age)]), (step - elapsed % step) as u32)
 }
 
+/// Puts the user's picture behind the card's content (`px`, w x h, premultiplied ARGB): the picture
+/// fills the card (centred, cropped), the card's own colour `scrim` lies over it at `dim` percent
+/// so the text stays readable, and the content is drawn on top. The one-pixel border and the
+/// rounded corners are left to the card's frame. False when the picture cannot be read.
+fn card_background(path: &str, w: i32, h: i32, radius: i32, scrim: COLORREF, dim: u32, px: &mut [u32]) -> bool {
+    if w < 3 || h < 3 || px.len() < (w * h) as usize {
+        return false;
+    }
+    let Some(img) = batteryhub::custom_icon::load(path, (2 * w.max(h)).clamp(64, 2048) as u32) else { return false };
+    blend_background(&img, w, h, radius, scrim, dim, px);
+    true
+}
+
+fn blend_background(img: &batteryhub::custom_icon::Sprite, w: i32, h: i32, radius: i32, scrim: COLORREF, dim: u32, px: &mut [u32]) {
+    let (sw, sh) = (img.w as f32, img.h as f32);
+    // Cover: the smaller side fills the card, the other is cropped around the centre.
+    let k = (w as f32 / sw).max(h as f32 / sh);
+    let (ox, oy) = ((sw * k - w as f32) / 2.0, (sh * k - h as f32) / 2.0);
+    let chan = |p: u32| [(p >> 24) as f32, ((p >> 16) & 255) as f32, ((p >> 8) & 255) as f32, (p & 255) as f32];
+    let sample = |x: i32, y: i32| chan(img.px[(y.clamp(0, img.h - 1) * img.w + x.clamp(0, img.w - 1)) as usize]);
+    let (sr, sg, sb) = ((scrim.0 & 255) as f32, ((scrim.0 >> 8) & 255) as f32, ((scrim.0 >> 16) & 255) as f32);
+    let dim = dim.min(100) as f32 / 100.0;
+    let inner_r = (radius - 1).max(1);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let (ex, ey) = ((x - 1).min(w - 2 - x), (y - 1).min(h - 2 - y));
+            if ex < 0 || ey < 0 {
+                px[i] = 0; // the card's border
+                continue;
+            }
+            let coverage = rounded_corner_coverage(ex, ey, inner_r) as f32 / 256.0;
+            if coverage <= 0.0 {
+                px[i] = 0;
+                continue;
+            }
+            let (fx, fy) = ((x as f32 + 0.5 + ox) / k - 0.5, (y as f32 + 0.5 + oy) / k - 0.5);
+            let (x0, y0) = (fx.floor() as i32, fy.floor() as i32);
+            let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+            let (a, b, c, d) = (sample(x0, y0), sample(x0 + 1, y0), sample(x0, y0 + 1), sample(x0 + 1, y0 + 1));
+            let mix = |n: usize| (a[n] * (1.0 - tx) + b[n] * tx) * (1.0 - ty) + (c[n] * (1.0 - tx) + d[n] * tx) * ty;
+            let (ia, ir, ig, ib) = (mix(0), mix(1), mix(2), mix(3));
+            // The picture over the card's colour, then the card's colour over that at `dim`.
+            let rest = (255.0 - ia) / 255.0;
+            let over = |ch: f32, base: f32| (ch + base * rest) * (1.0 - dim) + base * dim;
+            let (r, g, bl) = (over(ir, sr), over(ig, sg), over(ib, sb));
+            // The content (premultiplied) over that.
+            let t = px[i];
+            let keep = 1.0 - (t >> 24) as f32 / 255.0;
+            let out = |content: u32, base: f32| ((content as f32 + base * keep) * coverage).round().clamp(0.0, 255.0) as u32;
+            let alpha = (255.0 * coverage).round() as u32;
+            px[i] = alpha << 24 | out((t >> 16) & 255, r) << 16 | out((t >> 8) & 255, g) << 8 | out(t & 255, bl);
+        }
+    }
+}
+
 /// What the card of a device holds: (battery chart, time left). "Battery only" turns both off.
 fn card_opts(key: &str) -> (bool, bool) {
     if settings::battery_only(SETTINGS_KEY, key) {
@@ -8768,13 +8833,13 @@ unsafe fn choose_color(owner: HWND, current: Option<(u8, u8, u8)>) -> Option<(u8
 }
 
 /// Windows' file dialog for a device's own icon (#476); None when cancelled.
-unsafe fn choose_icon(owner: HWND) -> Option<String> {
+unsafe fn choose_icon(owner: HWND, title: &str) -> Option<String> {
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::UI::Controls::Dialogs::{
         OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW, GetOpenFileNameW,
     };
     let filter: Vec<u16> = "Icon files\0*.ico;*.png;*.bmp;*.gif;*.jpg;*.jpeg\0All files\0*.*\0\0".encode_utf16().collect();
-    let title: Vec<u16> = tr("Custom icon...").encode_utf16().chain(Some(0)).collect();
+    let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
     let mut file = vec![0u16; 32768];
     let mut ofn = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
@@ -8860,7 +8925,8 @@ fn menu_continuation(id: usize, devices: &[DeviceStatus]) -> MenuContinuation {
             | DeviceAction::ToggleCardChart | DeviceAction::ToggleCardTime | DeviceAction::ToggleGlow
             | DeviceAction::ToggleRedIcon | DeviceAction::ToggleRiseCharging | DeviceAction::IconColor(_)
             | DeviceAction::Threshold(_) | DeviceAction::Buds(_) | DeviceAction::ToggleShown
-            | DeviceAction::ToggleSameNamePrompt | DeviceAction::ResetIcon => Update,
+            | DeviceAction::ToggleSameNamePrompt | DeviceAction::ResetIcon | DeviceAction::ResetCardBackground
+            | DeviceAction::CardBgDim(_) => Update,
             DeviceAction::ToggleBatteryOnly
                 if devices.get(device_index).is_some_and(|d| settings::battery_only(SETTINGS_KEY, &d.key)) => Update,
             DeviceAction::ToggleKeep | DeviceAction::ResetName => Restore,
@@ -10217,7 +10283,7 @@ fn device_action(
         }
         DeviceAction::CustomIcon => {
             let Some(main) = with_app(|a| a.main) else { return };
-            let Some(path) = (unsafe { choose_icon(main) }) else { return };
+            let Some(path) = (unsafe { choose_icon(main, &tr("Custom icon...")) }) else { return };
             batteryhub::custom_icon::forget(&path); // the file may have changed since it failed
             if batteryhub::custom_icon::load(&path, 64).is_none() {
                 message(main, &tr("The file could not be read as an image."), MB_ICONWARNING);
@@ -10233,6 +10299,40 @@ fn device_action(
             });
         }
         DeviceAction::ResetIcon => reset_icon(&d.key),
+        DeviceAction::CardBackground => {
+            let Some(main) = with_app(|a| a.main) else { return };
+            let Some(path) = (unsafe { choose_icon(main, &tr("Card background...")) }) else { return };
+            batteryhub::custom_icon::forget(&path); // the file may have changed since it failed
+            if batteryhub::custom_icon::load(&path, 64).is_none() {
+                message(main, &tr("The file could not be read as an image."), MB_ICONWARNING);
+                return;
+            }
+            if let Some(old) = settings::card_bg_file(SETTINGS_KEY, &d.key) {
+                batteryhub::custom_icon::forget(&old);
+            }
+            settings::set_card_bg_file(SETTINGS_KEY, &d.key, &path);
+            with_app(|a| {
+                a.card_cache.clear();
+                a.paint();
+            });
+        }
+        DeviceAction::ResetCardBackground => {
+            if let Some(old) = settings::card_bg_file(SETTINGS_KEY, &d.key) {
+                batteryhub::custom_icon::forget(&old);
+            }
+            settings::clear_card_bg_file(SETTINGS_KEY, &d.key);
+            with_app(|a| {
+                a.card_cache.clear();
+                a.paint();
+            });
+        }
+        DeviceAction::CardBgDim(percent) => {
+            settings::set_card_bg_dim(SETTINGS_KEY, &d.key, percent);
+            with_app(|a| {
+                a.card_cache.clear();
+                a.paint();
+            });
+        }
         DeviceAction::ResetHistory => {
             if let Some(main) = with_app(|a| a.main) {
                 confirm_reset(main, d);
@@ -12499,6 +12599,35 @@ mod tests {
         show(&mut app, reading(receiver, true, 60));
         assert_eq!(quick(&mut app, reading(receiver, false, -1)), 1);
         assert!(app.pending_change);
+    }
+
+    #[test]
+    fn a_card_picture_is_covered_by_the_card_colour_and_keeps_the_border_and_the_text() {
+        use batteryhub::custom_icon::Sprite;
+        let (w, h) = (60, 40);
+        let red = Sprite { w: 2, h: 2, px: vec![0xFFFF_0000; 4] };
+        let mut px = vec![0u32; (w * h) as usize];
+        let text = 0xFF00_FF00; // an opaque green pixel of the content
+        px[(20 * w + 30) as usize] = text;
+        blend_background(&red, w, h, 8, rgb(0, 0, 0), 50, &mut px);
+        let at = |x: i32, y: i32| px[(y * w + x) as usize];
+        // Half red, half the card's black, fully opaque.
+        let mid = at(10, 10);
+        assert_eq!(mid >> 24, 255);
+        assert!(((mid >> 16) & 255).abs_diff(128) <= 1 && (mid >> 8) & 255 == 0 && mid & 255 == 0, "{mid:08X}");
+        // The content stays on top, the one-pixel border and the outer corner are left to the frame.
+        assert_eq!(at(30, 20), text);
+        assert_eq!(at(0, 20), 0);
+        assert_eq!(at(w - 1, 20), 0);
+        assert_eq!(at(20, 0), 0);
+        assert_eq!(at(1, 1) >> 24, 0);
+        // Full dimming hides the picture, none shows it as it is.
+        let mut covered = vec![0u32; (w * h) as usize];
+        blend_background(&red, w, h, 8, rgb(0, 0, 0), 100, &mut covered);
+        assert_eq!(covered[(10 * w + 10) as usize], 0xFF00_0000);
+        let mut bare = vec![0u32; (w * h) as usize];
+        blend_background(&red, w, h, 8, rgb(0, 0, 0), 0, &mut bare);
+        assert_eq!(bare[(10 * w + 10) as usize], 0xFFFF_0000);
     }
 
     #[test]

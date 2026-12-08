@@ -491,3 +491,6 @@ Keep last level for = শেষ জানা চার্জ রাখুন
 Driver default = ড্রাইভারের ডিফল্ট
 6 hours = ৬ ঘণ্টা
 48 hours = ৪৮ ঘণ্টা
+Card background... = কার্ডের ব্যাকগ্রাউন্ড...
+Use the plain card background = সাধারণ কার্ড ব্যাকগ্রাউন্ড ব্যবহার করুন
+Card colour over the picture = ছবির উপরে কার্ডের রঙ

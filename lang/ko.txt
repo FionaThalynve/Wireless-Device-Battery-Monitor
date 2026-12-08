@@ -491,3 +491,6 @@ Keep last level for = 마지막 잔량 유지 시간
 Driver default = 드라이버 기본값
 6 hours = 6시간
 48 hours = 48시간
+Card background... = 카드 배경...
+Use the plain card background = 기본 카드 배경 사용
+Card colour over the picture = 그림 위의 카드 색

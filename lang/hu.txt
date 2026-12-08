@@ -491,3 +491,6 @@ Keep last level for = Utolsó töltöttség megtartása
 Driver default = Illesztőprogram alapértéke
 6 hours = 6 óra
 48 hours = 48 óra
+Card background... = Kártya háttere...
+Use the plain card background = Egyszerű kártyaháttér használata
+Card colour over the picture = A kártya színe a kép felett

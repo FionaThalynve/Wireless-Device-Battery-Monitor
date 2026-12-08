@@ -703,6 +703,38 @@ pub fn clear_icon_file(settings_key: &str, device_key: &str) -> bool {
     })
 }
 
+/// Picture behind the card of a device (the hover card), if the user chose one.
+pub fn card_bg_file(settings_key: &str, device_key: &str) -> Option<String> {
+    inst::open(HKCU, &sub(settings_key, "CardBgFile"), false)
+        .and_then(|k| k.get(device_key))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+pub fn set_card_bg_file(settings_key: &str, device_key: &str, path: &str) -> bool {
+    inst::create(HKCU, &sub(settings_key, "CardBgFile")).is_some_and(|k| k.set_string(device_key, path))
+}
+
+pub fn clear_card_bg_file(settings_key: &str, device_key: &str) -> bool {
+    inst::open(HKCU, &sub(settings_key, "CardBgFile"), true).is_none_or(|k| {
+        k.delete_value(device_key);
+        true
+    })
+}
+
+/// How much of the card's own colour lies over its picture, in percent (the picture shows
+/// through the rest), so the text stays readable.
+pub const CARD_BG_DIMS: [u32; 4] = [30, 45, 60, 75];
+pub const CARD_BG_DIM_DEFAULT: u32 = 60;
+
+pub fn card_bg_dim(settings_key: &str, device_key: &str) -> u32 {
+    dword(settings_key, "CardBgDim", device_key).filter(|v| *v <= 100).unwrap_or(CARD_BG_DIM_DEFAULT)
+}
+
+pub fn set_card_bg_dim(settings_key: &str, device_key: &str, percent: u32) -> bool {
+    set_dword(settings_key, "CardBgDim", device_key, percent.min(100))
+}
+
 // ---- "Show on the taskbar" --------------------------------------------------------------------
 
 /// Keys of the devices hidden from the taskbar.
@@ -1192,7 +1224,7 @@ pub fn forget_unseen(settings_key: &str, now: u64) -> Vec<String> {
 
 /// Menu ids: BASE + device index * STRIDE + one of the item offsets below.
 pub const MENU_BASE: usize = 1000;
-const STRIDE: usize = 56;
+const STRIDE: usize = 64;
 /// Ids of the dynamic "Join with..." submenu: BASE + device index * MERGE_STRIDE + target index.
 /// Kept far above the device ids so a menu command can never be mistaken for a device action.
 pub const MERGE_ID_BASE: usize = 10000;
@@ -1231,12 +1263,16 @@ const ITEM_RISE_CHARGING: usize = 38;
 const ITEM_GLOW: usize = 39;
 const ITEM_BUDS: usize = 48; // + index into BudsStyle::ALL
 const ITEM_SPEED_TEST: usize = 54;
+const ITEM_CARD_BG: usize = 55;
+const ITEM_RESET_CARD_BG: usize = 56;
+const ITEM_CARD_BG_DIM: usize = 57; // + index into CARD_BG_DIMS
 const ITEM_SAVE_PROFILE_FIRST: usize = 15;
 const _: () = assert!(ITEM_COLOR_PRESET + PRESETS.len() <= ITEM_HOVER_CARD && ITEM_BATTERY_ONLY < STRIDE && ITEM_KEEP < STRIDE);
 const _: () = assert!(ITEM_THRESHOLD + THRESHOLDS.len() <= ITEM_SAVE_PROFILE_FIRST && ITEM_SAVE_PROFILE_FIRST + DeviceProfile::ALL.len() <= ITEM_MOVE_BACK && ITEM_RESET_HISTORY < STRIDE);
 const _: () = assert!(ITEM_RESET_ICON < STRIDE);
 const _: () = assert!(ITEM_BUDS + BudsStyle::ALL.len() <= ITEM_SPEED_TEST && ITEM_SPEED_TEST < STRIDE);
 const _: () = assert!(ITEM_CARD_DISMISS_CLICK < STRIDE && ITEM_SAME_NAME_PROMPT < STRIDE);
+const _: () = assert!(ITEM_CARD_BG_DIM + CARD_BG_DIMS.len() <= STRIDE);
 
 const PROFILE_MENU_BASE: usize = 400;
 const PROFILE_FOLLOW_DEFAULT: usize = 0;
@@ -1314,6 +1350,12 @@ pub enum DeviceAction {
     CustomIcon,
     /// Go back to the built-in icon (#476).
     ResetIcon,
+    /// Choose a picture for the background of this device's card.
+    CardBackground,
+    /// Go back to the plain card background.
+    ResetCardBackground,
+    /// How strongly the card's colour covers its picture (percent).
+    CardBgDim(u32),
     Threshold(i32),
     /// One place to the left (up on a vertical taskbar), or to the right (down).
     Move(bool),
@@ -1491,6 +1533,28 @@ pub fn append_device_menus(
                 &hs(&tr("Use the built-in icon")),
             );
             icons.set(sub, id(ITEM_RESET_ICON) as u32, false, glyph::RESET);
+            // A picture behind the card of the device; the card's colour stays over it, so the text
+            // keeps reading well. The reset entry and the dimming choice need a picture.
+            let has_bg = card_bg_file(settings_key, &d.key).is_some();
+            let _ = AppendMenuW(sub, MF_STRING, id(ITEM_CARD_BG), &hs(&tr("Card background...")));
+            icons.set(sub, id(ITEM_CARD_BG) as u32, false, glyph::PICTURE);
+            let _ = AppendMenuW(
+                sub,
+                MF_STRING | if has_bg { MF_ENABLED } else { MF_GRAYED },
+                id(ITEM_RESET_CARD_BG),
+                &hs(&tr("Use the plain card background")),
+            );
+            icons.set(sub, id(ITEM_RESET_CARD_BG) as u32, false, glyph::RESET);
+            if has_bg && let Ok(dims) = CreatePopupMenu() {
+                let current = card_bg_dim(settings_key, &d.key);
+                for (j, percent) in CARD_BG_DIMS.iter().enumerate() {
+                    let check = if *percent == current { MF_CHECKED } else { MF_UNCHECKED };
+                    let _ = AppendMenuW(dims, MF_STRING | check, id(ITEM_CARD_BG_DIM + j), &hs(&format!("{percent} %")));
+                }
+                let n = windows::Win32::UI::WindowsAndMessaging::GetMenuItemCount(Some(sub));
+                let _ = AppendMenuW(sub, MF_STRING | MF_POPUP, dims.0 as usize, &hs(&tr("Card colour over the picture")));
+                icons.set(sub, n as u32, true, glyph::PICTURE);
+            }
             let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
             if d.kind == DeviceKind::Earbuds
                 && d.buds.is_some()
@@ -1699,6 +1763,9 @@ pub fn decode_menu_id(id: usize) -> Option<(usize, DeviceAction)> {
         ITEM_SAME_NAME_PROMPT => DeviceAction::ToggleSameNamePrompt,
         ITEM_CUSTOM_ICON => DeviceAction::CustomIcon,
         ITEM_RESET_ICON => DeviceAction::ResetIcon,
+        ITEM_CARD_BG => DeviceAction::CardBackground,
+        ITEM_RESET_CARD_BG => DeviceAction::ResetCardBackground,
+        i if (ITEM_CARD_BG_DIM..ITEM_CARD_BG_DIM + CARD_BG_DIMS.len()).contains(&i) => DeviceAction::CardBgDim(CARD_BG_DIMS[i - ITEM_CARD_BG_DIM]),
         ITEM_MOVE_BACK => DeviceAction::Move(false),
         ITEM_MOVE_ON => DeviceAction::Move(true),
         ITEM_RESET_HISTORY => DeviceAction::ResetHistory,
@@ -2016,6 +2083,9 @@ mod tests {
                 assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_THRESHOLD + j), Some((dev, DeviceAction::Threshold(*t))));
             }
             assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_RENAME), Some((dev, DeviceAction::Rename)));
+        assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_CARD_BG), Some((dev, DeviceAction::CardBackground)));
+        assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_RESET_CARD_BG), Some((dev, DeviceAction::ResetCardBackground)));
+        assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_CARD_BG_DIM + 1), Some((dev, DeviceAction::CardBgDim(CARD_BG_DIMS[1]))));
             assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_STATS), Some((dev, DeviceAction::Dashboard(2))));
             assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_SHOW), Some((dev, DeviceAction::ToggleShown)));
             assert_eq!(decode_menu_id(MENU_BASE + dev * STRIDE + ITEM_BATTERY_ALERTS), Some((dev, DeviceAction::BatteryAlerts)));

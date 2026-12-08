@@ -491,3 +491,6 @@ Keep last level for = 休眠/断联电量保留时长
 Driver default = 驱动默认
 6 hours = 6 小时
 48 hours = 48 小时
+Card background... = 卡片背景...
+Use the plain card background = 使用普通卡片背景
+Card colour over the picture = 图片上的卡片颜色

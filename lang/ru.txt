@@ -491,3 +491,6 @@ Keep last level for = Хранить последний заряд
 Driver default = По умолчанию для драйвера
 6 hours = 6 часов
 48 hours = 48 часов
+Card background... = Фон карточки...
+Use the plain card background = Использовать обычный фон карточки
+Card colour over the picture = Цвет карточки поверх картинки

@@ -491,3 +491,6 @@ Keep last level for = Son düzeyi şu süre sakla
 Driver default = Sürücü varsayılanı
 6 hours = 6 saat
 48 hours = 48 saat
+Card background... = Kart arka planı...
+Use the plain card background = Düz kart arka planını kullan
+Card colour over the picture = Resmin üzerindeki kart rengi

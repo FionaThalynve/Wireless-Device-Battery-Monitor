@@ -491,3 +491,6 @@ Keep last level for = Manter o último nível por
 Driver default = Padrão do driver
 6 hours = 6 horas
 48 hours = 48 horas
+Card background... = Fundo do cartão...
+Use the plain card background = Usar o fundo simples do cartão
+Card colour over the picture = Cor do cartão sobre a imagem

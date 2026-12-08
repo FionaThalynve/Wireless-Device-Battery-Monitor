@@ -491,3 +491,6 @@ Keep last level for = Pamatovat poslední stav
 Driver default = Výchozí podle ovladače
 6 hours = 6 hodin
 48 hours = 48 hodin
+Card background... = Pozadí karty...
+Use the plain card background = Použít obyčejné pozadí karty
+Card colour over the picture = Barva karty přes obrázek
